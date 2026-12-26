@@ -1,0 +1,80 @@
+[
+  {
+    "code": "POL-IC-001",
+    "name": "Intercompany Lending Concentration Limit",
+    "category": "intercompany",
+    "rule_key": "max_intercompany_per_lender_usd",
+    "threshold_value": 2000000.0,
+    "threshold_unit": "USD",
+    "approval_level": "treasury_manager",
+    "summary": "Maximum intercompany loan principal extended by any single subsidiary entity is capped at USD 2,000,000 without Executive CFO exception.",
+    "policy_text": "Internal Corporate Treasury Policy POL-IC-001 (Synthetic): To prevent excessive liquidity drain on surplus-generating subsidiaries, no single legal entity may extend more than USD 2,000,000 equivalent in short-term intercompany funding to another group entity within a 90-day window. Standard intercompany transfers up to USD 2,000,000 require Treasury Manager review and CFO/Approver sign-off. Note: This is a synthetic internal company policy, not an external regulatory rule.",
+    "version": "2.1",
+    "effective_date": "2026-01-01"
+  },
+  {
+    "code": "POL-LIQ-002",
+    "name": "Minimum Subsidiary Operating Cash Reserve",
+    "category": "reserve",
+    "rule_key": "enforce_min_cash_reserve",
+    "threshold_value": 1.0,
+    "threshold_unit": "ratio",
+    "approval_level": "treasury_manager",
+    "summary": "Every legal entity must maintain daily closing cash balances at or above its designated minimum operating reserve.",
+    "policy_text": "Internal Corporate Treasury Policy POL-LIQ-002 (Synthetic): Each subsidiary must preserve its board-assigned minimum operating reserve (e.g., US: USD 1.0M, Singapore: USD 1.5M, UK: USD 1.0M, EU: USD 0.75M, India: USD 0.5M, UAE: USD 0.4M). Any forecasted breach requires an active liquidity investigation and funding plan prior to T-2 settlement. Post-funding projected cash must restore balances at or above the minimum reserve. Note: Internal policy only.",
+    "version": "1.4",
+    "effective_date": "2026-01-01"
+  },
+  {
+    "code": "POL-FND-003",
+    "name": "External Borrowing Cost & Hierarchy Policy",
+    "category": "funding",
+    "rule_key": "prefer_internal_over_external",
+    "threshold_value": 1.0,
+    "threshold_unit": "boolean",
+    "approval_level": "approver",
+    "summary": "Internal cash surpluses and intercompany liquidity pools must be evaluated and exhausted before drawing higher-cost external bank facilities.",
+    "policy_text": "Internal Corporate Treasury Policy POL-FND-003 (Synthetic): Treasury must follow a funding waterfall: (1) Internal entity cash surplus / intercompany loans within concentration limits, (2) Internal revolving credit pools, (3) External bank borrowing facilities. Using external borrowing when lower-cost eligible internal capacity exists requires written justification and Approver authorization. Note: Internal policy only.",
+    "version": "1.2",
+    "effective_date": "2026-01-01"
+  },
+  {
+    "code": "POL-APR-004",
+    "name": "Funding Plan Approval Threshold Matrix",
+    "category": "approval",
+    "rule_key": "approval_threshold_usd",
+    "threshold_value": 1000000.0,
+    "threshold_unit": "USD",
+    "approval_level": "approver",
+    "summary": "Any funding plan exceeding USD 1,000,000 requires formal human review and sign-off by an authorized Approver before execution.",
+    "policy_text": "Internal Corporate Treasury Policy POL-APR-004 (Synthetic): Proposed funding plans up to USD 500,000 may be approved by a Treasury Manager. Proposals between USD 500,001 and USD 1,000,000 require Treasury Manager review and notification. Proposals exceeding USD 1,000,000 require formal Approver (VP Treasury / CFO delegate) approval logged in the immutable audit trail. No automated execution of bank transfers or FX trades is permitted by software systems. Note: Internal policy only.",
+    "version": "3.0",
+    "effective_date": "2026-01-01"
+  },
+  {
+    "code": "POL-FX-005",
+    "name": "Unhedged Single-Currency Exposure Threshold",
+    "category": "fx",
+    "rule_key": "max_unhedged_fx_exposure_usd",
+    "threshold_value": 5000000.0,
+    "threshold_unit": "USD",
+    "approval_level": "treasury_manager",
+    "summary": "Unhedged single non-functional currency exposures above USD 5,000,000 require an FX stress assessment and quarterly risk review.",
+    "policy_text": "Internal Corporate Treasury Policy POL-FX-005 (Synthetic): Any legal entity holding unhedged foreign currency exposure exceeding USD 5,000,000 equivalent in a single currency pair must undergo scenario stress testing (minimum +/-8% spot shock) and be flagged in the Treasury Risk Summary. Exposures between USD 2,000,000 and USD 5,000,000 are monitored under active watch. Note: Internal policy only.",
+    "version": "1.1",
+    "effective_date": "2026-01-01"
+  },
+  {
+    "code": "POL-LMT-006",
+    "name": "Entity External Borrowing Limit",
+    "category": "funding",
+    "rule_key": "max_external_bank_facility_usd",
+    "threshold_value": 5000000.0,
+    "threshold_unit": "USD",
+    "approval_level": "approver",
+    "summary": "Single-entity external short-term bank borrowing may not exceed USD 5,000,000 under the standing revolving facility.",
+    "policy_text": "Internal Corporate Treasury Policy POL-LMT-006 (Synthetic): Subsidiaries may not draw external short-term bank credit beyond their approved entity cap (US: USD 5,000,000). Facility terms must be verified against current interest rates and variable fees before approval submission. Note: Internal policy only.",
+    "version": "1.0",
+    "effective_date": "2026-01-01"
+  }
+]
