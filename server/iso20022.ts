@@ -60,9 +60,11 @@ export function buildIso20022Pacs008Preview(db: Store, ap: Approval) {
       debtor_name: isIntercompany ? `${String(a.source_name || code)} (IBU Sub-Account)` : String(a.source_name || 'External Bank Facility'),
       debtor_account: debtorAccount,
       debtor_agent_bic: isIntercompany ? 'ATIFINIFXXX' : 'EXTBUS33XXX',
+      debtor_gfcsc: isIntercompany ? 'ICIC0GTD001' : 'EXTBUS33XXX',
       creditor_name: `Trezora ${ap.entity_code || 'US'} Holdings (${hubName})`,
       creditor_account: creditorAccount,
       creditor_agent_bic: 'ATIFINIFXXX',
+      creditor_gfcsc: 'HDFC0GTD002',
       currency: 'USD',
       amount_usd: amountUsd,
       purpose_code: isIntercompany ? 'INTC' : 'TREA',
@@ -103,12 +105,21 @@ export function buildIso20022Pacs008Preview(db: Store, ap: Approval) {
     sha256_digest: signatureDigest,
   }
 
+  const settlementSystem = hasFcss ? 'GIFT-IFSC FCSS (CCIL IFSC)' : 'SWIFT Correspondent Network'
+  const operatingWindow = hasFcss ? '08:00–20:00 IST' : 'Business Days (Regional)'
+  const branchCutoff = hasFcss ? '16:30 IST (4:30 PM IST)' : '15:00 Local Cutoff'
+  const customerCreditSla = hasFcss ? '<= 60 min' : 'T+1 / T+2 business days'
+
   const jsonPayload = {
     watermark: 'SIMULATED — NO LIVE BANK EXECUTION',
     standard: 'ISO 20022 pacs.008.001.10 (FIToFICustomerCreditTransfer)',
     treasury_hub: hubName,
     ibu_header_account: headerAccount,
     settlement_rail: primaryRail,
+    settlement_system: settlementSystem,
+    operating_window: operatingWindow,
+    branch_cutoff: branchCutoff,
+    customer_credit_sla: customerCreditSla,
     GrpHdr: {
       MsgId: msgId,
       CreDtTm: decidedAt,
@@ -120,8 +131,8 @@ export function buildIso20022Pacs008Preview(db: Store, ap: Approval) {
           Prtry: hasFcss ? 'GIFT-IFSC-FCSS' : 'SWIFT-CORR',
         },
       },
-      InstgAgt: { FinInstnId: { BICFI: 'ATIFINIFXXX', Nm: hubName } },
-      InstdAgt: { FinInstnId: { BICFI: 'ATIFINIFXXX', Nm: 'GIFT-IFSC Clearing & Settlement System (SIM)' } },
+      InstgAgt: { FinInstnId: { BICFI: 'ATIFINIFXXX', ClrSysMmbId: { MmbId: 'ICIC0GTD001' }, Nm: hubName } },
+      InstdAgt: { FinInstnId: { BICFI: 'ATIFINIFXXX', ClrSysMmbId: { MmbId: 'HDFC0GTD002' }, Nm: settlementSystem } },
     },
     CdtTrfTxInf: transactions.map((tx) => ({
       PmtId: {
@@ -136,12 +147,12 @@ export function buildIso20022Pacs008Preview(db: Store, ap: Approval) {
       Purp: { Cd: tx.purpose_code },
       Dbtr: { Nm: tx.debtor_name },
       DbtrAcct: { Id: { Othr: { Id: tx.debtor_account } } },
-      DbtrAgt: { FinInstnId: { BICFI: tx.debtor_agent_bic } },
+      DbtrAgt: { FinInstnId: { BICFI: tx.debtor_agent_bic, ClrSysMmbId: { MmbId: tx.debtor_gfcsc } } },
       Cdtr: { Nm: tx.creditor_name },
       CdtrAcct: { Id: { Othr: { Id: tx.creditor_account } } },
-      CdtrAgt: { FinInstnId: { BICFI: tx.creditor_agent_bic } },
+      CdtrAgt: { FinInstnId: { BICFI: tx.creditor_agent_bic, ClrSysMmbId: { MmbId: tx.creditor_gfcsc } } },
       RmtInf: {
-        Ustrd: `${tx.settlement_rail} | Approval ${ap.id} | ${tx.source_code} -> ${ap.entity_code}`,
+        Ustrd: `${tx.settlement_rail} | Cutoff ${branchCutoff} | SLA ${customerCreditSla} | Approval ${ap.id} | ${tx.source_code} -> ${ap.entity_code}`,
       },
     })),
     AuditSignature: auditSignature,
@@ -163,10 +174,10 @@ export function buildIso20022Pacs008Preview(db: Store, ap: Approval) {
         <Id><Othr><Id>${escapeXml(tx.debtor_account)}</Id></Othr></Id>
       </DbtrAcct>
       <DbtrAgt>
-        <FinInstnId><BICFI>${escapeXml(tx.debtor_agent_bic)}</BICFI></FinInstnId>
+        <FinInstnId><BICFI>${escapeXml(tx.debtor_agent_bic)}</BICFI><ClrSysMmbId><MmbId>${escapeXml(tx.debtor_gfcsc)}</MmbId></ClrSysMmbId></FinInstnId>
       </DbtrAgt>
       <CdtrAgt>
-        <FinInstnId><BICFI>${escapeXml(tx.creditor_agent_bic)}</BICFI></FinInstnId>
+        <FinInstnId><BICFI>${escapeXml(tx.creditor_agent_bic)}</BICFI><ClrSysMmbId><MmbId>${escapeXml(tx.creditor_gfcsc)}</MmbId></ClrSysMmbId></FinInstnId>
       </CdtrAgt>
       <Cdtr>
         <Nm>${escapeXml(tx.creditor_name)}</Nm>
@@ -217,6 +228,12 @@ ${txXmlBlocks}
     treasury_hub: hubName,
     ibu_header_account: headerAccount,
     settlement_rail: primaryRail,
+    settlement_system: settlementSystem,
+    operating_window: operatingWindow,
+    branch_cutoff: branchCutoff,
+    customer_credit_sla: customerCreditSla,
+    debtor_gfcsc: hasFcss ? 'ICIC0GTD001' : 'EXTBUS33XXX',
+    creditor_gfcsc: 'HDFC0GTD002',
     settlement_speed: hasFcss ? '~6 sec (ISO 20022 STP)' : 'T+1 / T+2 business days',
     currency: 'USD',
     total_amount_usd: controlSum,

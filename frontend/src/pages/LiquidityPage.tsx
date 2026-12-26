@@ -1,7 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { Activity, ArrowRight } from 'lucide-react'
 import {
   Area,
   Bar,
@@ -25,6 +25,7 @@ import {
   SmoothSlider,
   StatusPill,
 } from '../components/ui'
+import { useWorkspace } from '../context/WorkspaceContext'
 import { formatUSD } from '../utils/format'
 import { FXPage } from './FXPage'
 
@@ -120,6 +121,7 @@ const HORIZONS = [7, 30, 90]
 export const LiquidityPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const { setLiveFeedOpen } = useWorkspace()
   const activeTab = searchParams.get('tab') === 'fx' ? 'fx' : 'forecast'
   const urlEntity = searchParams.get('entity')
   const [entityCode, setEntityCode] = useState(
@@ -303,21 +305,32 @@ export const LiquidityPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="inline-flex self-start sm:self-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
-          {HORIZONS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => setHorizonDays(d)}
-              className={`min-h-[38px] sm:min-h-[32px] px-3.5 rounded-md text-xs font-mono font-medium transition-colors ${
-                horizonDays === d
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-card'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
-              }`}
-            >
-              {d}d
-            </button>
-          ))}
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setLiveFeedOpen(true)}
+            className="min-h-[38px] sm:min-h-[36px] px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50 text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shadow-card transition-colors"
+          >
+            <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>Live Feed</span>
+          </button>
+
+          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+            {HORIZONS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setHorizonDays(d)}
+                className={`min-h-[38px] sm:min-h-[32px] px-3.5 rounded-md text-xs font-mono font-medium transition-colors ${
+                  horizonDays === d
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-card'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
+                }`}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

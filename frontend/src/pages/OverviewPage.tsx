@@ -176,20 +176,24 @@ export const OverviewPage: React.FC = () => {
           tooltip="Total global cash minus 30-day scheduled obligations."
         />
         <KpiTile
-          label="Hedged Savings"
+          label="Net 30d Benefit"
           value={
-            data.latest_funding_plan
-              ? formatUSD(Number(data.latest_funding_plan.hedged_savings_usd ?? data.latest_funding_plan.savings_usd ?? 0))
-              : '$0.00'
+            data.idle_cash_sweep
+              ? `+${formatUSD(Number(data.idle_cash_sweep.net_treasury_value_30d_usd || 0))}`
+              : data.latest_funding_plan
+                ? formatUSD(Number(data.latest_funding_plan.hedged_savings_usd ?? data.latest_funding_plan.savings_usd ?? 0))
+                : '$0.00'
           }
           delta={
-            data.latest_funding_plan
-              ? `${Number(data.latest_funding_plan.hedged_savings_pct ?? 0).toFixed(1)}% vs bank facility`
-              : 'Run optimizer'
+            data.idle_cash_sweep
+              ? `${formatUSD(Number(data.idle_cash_sweep.hedged_borrowing_savings_usd || 0), true)} save · +${formatUSD(Number(data.idle_cash_sweep.projected_yield_30d_usd || 0), true)} yield`
+              : data.latest_funding_plan
+                ? `${Number(data.latest_funding_plan.hedged_savings_pct ?? 0).toFixed(1)}% vs bank facility`
+                : 'Run optimizer'
           }
-          deltaTone={data.latest_funding_plan && Number(data.latest_funding_plan.hedged_savings_usd ?? 0) >= 0 ? 'pass' : 'warn'}
+          deltaTone="pass"
           onClick={() => navigate('/funding')}
-          tooltip="Deterministic ACT/365 + 30d FX forward hedged IC pool vs external USD bank facility from latest plan."
+          tooltip="Combined 30-day Net Treasury Value: Hedged IC borrowing savings vs external bank facility plus non-double-counted GIFT-IFSC IBU Idle Cash Sweep yield (ACT/365)."
         />
       </div>
 

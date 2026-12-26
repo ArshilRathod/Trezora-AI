@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
+  Activity,
   Check,
   ChevronDown,
   Compass,
@@ -19,8 +20,10 @@ import {
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { InfoTooltip, ResponsiveDrawer, StatusPill, TrezoraLogo } from '../components/ui'
+import { LiveFeedDrawer } from '../components/LiveFeedDrawer'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
+import { useWorkspace } from '../context/WorkspaceContext'
 import { api } from '../services/api'
 
 interface NavItem {
@@ -140,6 +143,7 @@ function getPageTitle(pathname: string): string {
 export const AppShell: React.FC = () => {
   const { user, logout, switchDemoUser } = useAuth()
   const { theme, toggleTheme } = useTheme()
+  const { liveFeedOpen, setLiveFeedOpen } = useWorkspace()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
@@ -159,6 +163,7 @@ export const AppShell: React.FC = () => {
 
   const pendingApprovals = Number(badgeQ.data?.pending_approvals_count || 0)
   const riskCount = Array.isArray(badgeQ.data?.entities_at_risk) ? badgeQ.data.entities_at_risk.length : 0
+  const liveFeedCount = Number(badgeQ.data?.injected_bank_events_count || 0)
   const pageTitle = getPageTitle(location.pathname)
 
   const activeRoleMeta = useMemo(() => {
@@ -383,6 +388,31 @@ export const AppShell: React.FC = () => {
           </h1>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLiveFeedOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50 text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
+              title="Open Live ISO 20022 camt.054 Bank Feed"
+            >
+              <span className="relative flex h-2 w-2">
+                {liveFeedCount > 0 && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--state-pass)] opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex rounded-full h-2 w-2 ${
+                    liveFeedCount > 0 ? 'bg-[var(--state-pass)]' : 'bg-[var(--accent)]'
+                  }`}
+                />
+              </span>
+              <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Live Feed</span>
+              {liveFeedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[var(--accent)] text-white font-mono text-[10px] leading-none num">
+                  {liveFeedCount}
+                </span>
+              )}
+            </button>
+
             <div className="inline-flex items-center gap-0.5">
               <StatusPill variant="warn" label="Synthetic Demo" dot size="md" />
               <InfoTooltip content={SYNTHETIC_TOOLTIP} />
@@ -488,6 +518,17 @@ export const AppShell: React.FC = () => {
             )}
             <button
               type="button"
+              onClick={() => setLiveFeedOpen(true)}
+              aria-label="Open Live Bank Feed"
+              className="relative min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--accent)] hover:bg-[var(--bg-subtle)] transition-colors"
+            >
+              <Activity className="w-4 h-4" />
+              {liveFeedCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--state-pass)]" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label="Toggle theme"
               className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
@@ -564,6 +605,25 @@ export const AppShell: React.FC = () => {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false)
+              setLiveFeedOpen(true)
+            }}
+            className="w-full min-h-[48px] flex items-center justify-between gap-3 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-sm font-medium text-[var(--text-primary)] transition-colors"
+          >
+            <span className="flex items-center gap-3">
+              <Activity className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <span>Live Feed (camt.054)</span>
+            </span>
+            {liveFeedCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[var(--accent)] text-white font-mono text-[10px] num">
+                {liveFeedCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false)
               navigate('/explore/guided')
             }}
             className="w-full min-h-[48px] flex items-center gap-3 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-sm font-medium text-[var(--text-primary)] transition-colors"
@@ -619,6 +679,9 @@ export const AppShell: React.FC = () => {
           )}
         </div>
       </ResponsiveDrawer>
+
+      {/* Global Live ISO 20022 camt.054 Bank Feed Drawer */}
+      <LiveFeedDrawer open={liveFeedOpen} onClose={() => setLiveFeedOpen(false)} />
     </div>
   )
 }

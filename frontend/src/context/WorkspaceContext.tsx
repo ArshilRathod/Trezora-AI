@@ -9,6 +9,8 @@ export interface WorkspaceContextValue {
   setReportingDate: (date: string) => void
   aiDrawerOpen: boolean
   setAiDrawerOpen: (open: boolean) => void
+  liveFeedOpen: boolean
+  setLiveFeedOpen: (open: boolean) => void
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue>({
@@ -20,6 +22,8 @@ const WorkspaceContext = createContext<WorkspaceContextValue>({
   setReportingDate: () => {},
   aiDrawerOpen: false,
   setAiDrawerOpen: () => {},
+  liveFeedOpen: false,
+  setLiveFeedOpen: () => {},
 })
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -27,6 +31,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [reportingCurrency, setReportingCurrency] = useState('USD')
   const [reportingDate, setReportingDate] = useState('2026-04-01')
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false)
+  const [liveFeedOpen, setLiveFeedOpen] = useState(false)
 
   return (
     <WorkspaceContext.Provider
@@ -39,6 +44,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setReportingDate,
         aiDrawerOpen,
         setAiDrawerOpen,
+        liveFeedOpen,
+        setLiveFeedOpen,
       }}
     >
       {children}

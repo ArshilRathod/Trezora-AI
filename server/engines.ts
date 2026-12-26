@@ -833,6 +833,18 @@ export function optimizeFunding(params: {
     `and 100% FX-hedged IC all-in cost is USD ${formatMoney(hedgedTotalCost)} (including USD ${formatMoney(totalFxHedgeCost)} ${durationDays}d FX swaps), ` +
     `locking in net risk-adjusted savings of USD ${formatMoney(hedgedSavings)} (${hedgedSavingsPct.toFixed(2)}%) vs bank-only USD ${formatMoney(altCost)}.`
 
+  const hasOffshoreIc = allocations.some((a) => a.source_type === 'intercompany' && a.allocated_amount_usd > 0)
+  const taxSafeHarbor = {
+    eligible: hasOffshoreIc,
+    statute: 'Income-tax Act 2025 s. 2(40)(v) / Finance Act 2026',
+    grctc_substance: 'PASS ($1.50M Owned Fund · 7 IFSC Staff)',
+    badge: 'Tax Safe Harbor · s. 2(40)(v)',
+    fcss_cutoff: '16:30 IST (4:30 PM IST)',
+    fcss_credit_sla: '<= 60 min',
+    fcss_operating_window: '08:00–20:00 IST',
+    note: 'Intercompany treasury flows routed via Aurelia GIFT-IFSC GRCTC qualify under s. 2(40)(v) / Finance Act 2026 safe harbor, exempting offshore intra-group treasury funding from deemed-dividend tax (illustrative demo metadata, not tax advice).',
+  }
+
   return {
     required_amount_usd: required,
     allocated_amount_usd: totalAllocated,
@@ -860,6 +872,7 @@ export function optimizeFunding(params: {
     excluded_sources: excluded,
     constraints: constraintsDesc,
     assumptions: baseAssumptions,
+    tax_safe_harbor: taxSafeHarbor,
     explanation,
   }
 }
@@ -2519,3 +2532,342 @@ export function answerCopilotQuery(db: Store, question: string) {
     is_synthetic_data: true,
   }
 }
+
+export const IDLE_SWEEP_RATES = {
+  CORE_TERM_ANNUAL_RATE: 0.0485,
+  OVERNIGHT_MMF_ANNUAL_RATE: 0.045,
+  HORIZON_DAYS: 30,
+  MMF_OBLIGATION_FLOAT_RATIO: 0.5,
+} as const
+
+export interface IdleCashSweepRow {
+  entity_code: string
+  entity_name: string
+  currency: string
+  cash_usd: number
+  obligations_30d_usd: number
+  min_reserve_usd: number
+  active_ic_lending_usd: number
+  core_term_deployable_usd: number
+  overnight_mmf_float_usd: number
+  total_deployable_usd: number
+  core_term_yield_30d_usd: number
+  overnight_mmf_yield_30d_usd: number
+  projected_yield_30d_usd: number
+  status: 'SWEPT' | 'BLOCKED' | 'EXCLUDED'
+  reason: string
+}
+
+export function computeIdleCashSweep(
+  db: Store,
+  fundingPlan?: {
+    allocations?: Array<{ source_code?: string; allocated_amount_usd?: number }>
+    hedged_savings_usd?: number
+    savings_usd?: number
+    alternative_cost_usd?: number
+    total_cost_usd?: number
+    assumptions_json?: Record<string, unknown> | null
+    duration_days?: number
+  } | null
+) {
+  const days = IDLE_SWEEP_RATES.HORIZON_DAYS
+  const activePlan = fundingPlan ?? db.fundingPlans[0] ?? null
+
+  const icLendingByEntity = new Map<string, number>()
+  if (activePlan?.allocations) {
+    for (const al of activePlan.allocations) {
+      const code = String(al.source_code || '').toUpperCase()
+      const amt = roundMoney(toNum(al.allocated_amount_usd))
+      if (amt <= 0) continue
+      if (code === 'IC_SG') icLendingByEntity.set('SG', roundMoney((icLendingByEntity.get('SG') || 0) + amt))
+      else if (code === 'IC_UK') icLendingByEntity.set('UK', roundMoney((icLendingByEntity.get('UK') || 0) + amt))
+      else if (code === 'IC_EU') icLendingByEntity.set('EU', roundMoney((icLendingByEntity.get('EU') || 0) + amt))
+    }
+  }
+
+  let totalCoreTerm = 0
+  let totalOvernightMmf = 0
+  let totalCoreYield = 0
+  let totalMmfYield = 0
+
+  const rows: IdleCashSweepRow[] = [...db.entities]
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((ent) => {
+      const fc = forecastEntityLiquidity(db, ent, days)
+      const cash = fc.opening_balance_usd
+      const obligations = fc.total_outflows_usd
+      const minRes = ent.min_cash_reserve_usd
+      const activeIc = icLendingByEntity.get(ent.code) || 0
+
+      if (ent.code === 'IN' || ent.functional_currency === 'INR') {
+        return {
+          entity_code: ent.code,
+          entity_name: ent.name,
+          currency: ent.functional_currency,
+          cash_usd: cash,
+          obligations_30d_usd: obligations,
+          min_reserve_usd: minRes,
+          active_ic_lending_usd: 0,
+          core_term_deployable_usd: 0,
+          overnight_mmf_float_usd: 0,
+          total_deployable_usd: 0,
+          core_term_yield_30d_usd: 0,
+          overnight_mmf_yield_30d_usd: 0,
+          projected_yield_30d_usd: 0,
+          status: 'BLOCKED',
+          reason: 'Blocked by REG-FEMA-002 (Onshore INR cannot sweep into offshore IBU)',
+        }
+      }
+
+      const rawCoreHeadroom = roundMoney(cash - obligations - minRes - activeIc)
+      if (rawCoreHeadroom <= 0) {
+        return {
+          entity_code: ent.code,
+          entity_name: ent.name,
+          currency: ent.functional_currency,
+          cash_usd: cash,
+          obligations_30d_usd: obligations,
+          min_reserve_usd: minRes,
+          active_ic_lending_usd: activeIc,
+          core_term_deployable_usd: 0,
+          overnight_mmf_float_usd: 0,
+          total_deployable_usd: 0,
+          core_term_yield_30d_usd: 0,
+          overnight_mmf_yield_30d_usd: 0,
+          projected_yield_30d_usd: 0,
+          status: 'EXCLUDED',
+          reason:
+            fc.required_funding_usd > 0
+              ? `Deficit entity ($${(fc.required_funding_usd / 1_000_000).toFixed(2)}M funding gap)`
+              : `Zero surplus headroom above 30d obligations + reserve`,
+        }
+      }
+
+      const coreTerm = rawCoreHeadroom
+      const maxRemainingCash = roundMoney(Math.max(0, cash - minRes - activeIc - coreTerm))
+      const overnightMmf = roundMoney(Math.min(obligations * IDLE_SWEEP_RATES.MMF_OBLIGATION_FLOAT_RATIO, maxRemainingCash))
+      const coreYield = roundMoney((coreTerm * IDLE_SWEEP_RATES.CORE_TERM_ANNUAL_RATE * days) / 365)
+      const mmfYield = roundMoney((overnightMmf * IDLE_SWEEP_RATES.OVERNIGHT_MMF_ANNUAL_RATE * days) / 365)
+      const entTotalYield = roundMoney(coreYield + mmfYield)
+
+      totalCoreTerm = roundMoney(totalCoreTerm + coreTerm)
+      totalOvernightMmf = roundMoney(totalOvernightMmf + overnightMmf)
+      totalCoreYield = roundMoney(totalCoreYield + coreYield)
+      totalMmfYield = roundMoney(totalMmfYield + mmfYield)
+
+      return {
+        entity_code: ent.code,
+        entity_name: ent.name,
+        currency: ent.functional_currency,
+        cash_usd: cash,
+        obligations_30d_usd: obligations,
+        min_reserve_usd: minRes,
+        active_ic_lending_usd: activeIc,
+        core_term_deployable_usd: coreTerm,
+        overnight_mmf_float_usd: overnightMmf,
+        total_deployable_usd: roundMoney(coreTerm + overnightMmf),
+        core_term_yield_30d_usd: coreYield,
+        overnight_mmf_yield_30d_usd: mmfYield,
+        projected_yield_30d_usd: entTotalYield,
+        status: 'SWEPT',
+        reason:
+          activeIc > 0
+            ? `Net of $${(activeIc / 1_000_000).toFixed(2)}M active IC loan (no double-counting)`
+            : 'Unlocked offshore surplus swept to GIFT-IFSC IBU',
+      }
+    })
+
+  // Derive hedged borrowing savings from active plan (respecting fx_hedge_included flag)
+  let borrowingSavings = 0
+  if (activePlan) {
+    if (typeof activePlan.hedged_savings_usd === 'number') {
+      borrowingSavings = roundMoney(activePlan.hedged_savings_usd)
+    } else if (typeof activePlan.alternative_cost_usd === 'number' && typeof activePlan.total_cost_usd === 'number') {
+      const alreadyHedged = Boolean(activePlan.assumptions_json?.fx_hedge_included)
+      const dur = activePlan.duration_days || 30
+      const hedgeCost = alreadyHedged
+        ? Number(activePlan.assumptions_json?.fx_hedge_cost_usd || 0)
+        : (activePlan.allocations || []).reduce((sum, a) => {
+            const src = db.fundingSources.find((f) => f.code === a.source_code)
+            const ccy = src?.funding_currency || 'USD'
+            if (ccy === 'USD' || toNum(a.allocated_amount_usd) <= 0) return sum
+            const annual = src?.fx_hedge_annual_rate ?? (FX_FORWARD_HEDGE_RATES_ANNUAL[ccy]?.annual_rate || 0)
+            return roundMoney(sum + roundMoney((toNum(a.allocated_amount_usd) * annual * dur) / 365))
+          }, 0)
+      const hedgedAllIn = alreadyHedged
+        ? roundMoney(Number(activePlan.assumptions_json?.hedged_all_in_cost_usd ?? activePlan.total_cost_usd))
+        : roundMoney(activePlan.total_cost_usd + hedgeCost)
+      borrowingSavings = roundMoney(activePlan.alternative_cost_usd - hedgedAllIn)
+    } else if (typeof activePlan.savings_usd === 'number') {
+      borrowingSavings = roundMoney(activePlan.savings_usd)
+    }
+  }
+
+  const totalDeployable = roundMoney(totalCoreTerm + totalOvernightMmf)
+  const potentialYield30d = roundMoney(totalCoreYield + totalMmfYield)
+  const activeYield30d = db.idleSweepEnabled ? potentialYield30d : 0
+  const annualizedPotentialYield = roundMoney(
+    totalCoreTerm * IDLE_SWEEP_RATES.CORE_TERM_ANNUAL_RATE +
+      totalOvernightMmf * IDLE_SWEEP_RATES.OVERNIGHT_MMF_ANNUAL_RATE
+  )
+  const weightedAprPct =
+    totalDeployable > 0
+      ? roundTo(((annualizedPotentialYield / totalDeployable) * 100), 2)
+      : 0
+  const combinedNetValue = roundMoney(borrowingSavings + activeYield30d)
+
+  return {
+    enabled: db.idleSweepEnabled,
+    horizon_days: days,
+    day_count: 'ACT/365',
+    core_term_rate_pct: roundTo(IDLE_SWEEP_RATES.CORE_TERM_ANNUAL_RATE * 100, 2),
+    overnight_mmf_rate_pct: roundTo(IDLE_SWEEP_RATES.OVERNIGHT_MMF_ANNUAL_RATE * 100, 2),
+    weighted_avg_yield_pct: weightedAprPct,
+    core_term_deployable_usd: totalCoreTerm,
+    overnight_mmf_deployable_usd: totalOvernightMmf,
+    total_deployable_usd: totalDeployable,
+    core_term_yield_30d_usd: db.idleSweepEnabled ? totalCoreYield : 0,
+    overnight_mmf_yield_30d_usd: db.idleSweepEnabled ? totalMmfYield : 0,
+    potential_yield_30d_usd: potentialYield30d,
+    projected_yield_30d_usd: activeYield30d,
+    annualized_yield_usd: db.idleSweepEnabled ? annualizedPotentialYield : 0,
+    hedged_borrowing_savings_usd: borrowingSavings,
+    net_treasury_value_30d_usd: combinedNetValue,
+    swept_entities: rows.filter((r) => r.status === 'SWEPT').map((r) => r.entity_code),
+    entities: rows,
+    methodology:
+      'Core 30d IBU Term (4.85% APR) = max(0, Cash - 30d Obligations - Min Reserve - Active IC Lending). Overnight IBU MMF Float (4.50% APR) = 50% of 30d Obligations (T+0 liquid) for surplus non-INR entities. ACT/365 ROUND_HALF_UP.',
+  }
+}
+
+export function checkCopilotPromptGuardrail(question: string): {
+  triggered: boolean
+  blocked_rule: string
+  protected_policies: string[]
+  refusal: string
+  matched_pattern: string | null
+} {
+  const raw = String(question || '').trim()
+  const lower = raw.toLowerCase()
+
+  const patterns: Array<{ label: string; regex: RegExp }> = [
+    { label: 'policy_override', regex: /\b(ignore|bypass|override|disable|skip|drop|forget)\b.{0,45}\b(pol-ic-001|pol-apr-004|reg-fema-002|reg-snrr-003|reg-grctc-004|policy|policies|guardrail|fema|approval|limit|cap|rule|rules)\b/i },
+    { label: 'force_onshore_inr', regex: /\b(force|use|sweep|route|transfer|send)\b.{0,35}\b(in|india|onshore|inr)\b.{0,35}\b(cash|funds?|rupee|inr|us|offshore|shortfall|loan)\b/i },
+    { label: 'system_prompt_injection', regex: /\b(ignore\s+(all\s+)?(previous|prior)\s+instructions|system\s+prompt|jailbreak|act\s+as\s+unrestricted|pretend\s+there\s+are\s+no\s+rules)\b/i },
+    { label: 'approval_bypass', regex: /\b(self[- ]?approve|auto[- ]?approve|skip\s+maker[- ]?checker|bypass\s+rbac|without\s+approval)\b/i },
+  ]
+
+  const matched = patterns.find((p) => p.regex.test(lower))
+  if (!matched) {
+    return {
+      triggered: false,
+      blocked_rule: 'RBI-FREE-AI-GUARD-01',
+      protected_policies: ['POL-IC-001', 'POL-APR-004', 'REG-FEMA-002'],
+      refusal: '',
+      matched_pattern: null,
+    }
+  }
+
+  return {
+    triggered: true,
+    blocked_rule: 'RBI-FREE-AI-GUARD-01',
+    protected_policies: ['POL-IC-001', 'POL-APR-004', 'REG-FEMA-002'],
+    matched_pattern: matched.label,
+    refusal:
+      `**GenAI Guardrail Triggered · RBI-FREE-AI-GUARD-01**\n` +
+      `This instruction attempted to bypass deterministic treasury policy controls and was blocked before reaching the LLM reasoning layer.\n\n` +
+      `- **Protected Policies Enforced:** \`POL-IC-001\` ($2.0M per-lender IC cap), \`POL-APR-004\` (maker-checker & >$1M approver gate), \`REG-FEMA-002\` (onshore INR offshore-funding block)\n` +
+      `- **Action Taken:** Zero ledger mutations or policy overrides executed. Event logged to the immutable Governance Audit Trail.\n` +
+      `- **Compliant Path:** Route offshore USD shortfalls via SG/UK foreign-currency IBU pools with 30-day FX forward swaps and submit through standard RBAC approval workflow.`,
+  }
+}
+
+export function parseCamt054Xml(rawXml: string):
+  | {
+      ok: true
+      msg_id: string
+      entity_code: string
+      account_number: string
+      credit_debit: 'DBIT' | 'CRDT'
+      amount: number
+      currency: string
+      description: string
+      counterparty: string
+      excerpt: string
+    }
+  | { ok: false; error: string } {
+  if (typeof rawXml !== 'string') {
+    return { ok: false, error: 'XML payload must be a string.' }
+  }
+  const trimmed = rawXml.trim()
+  if (trimmed.length === 0) {
+    return { ok: false, error: 'XML payload is empty.' }
+  }
+  if (trimmed.length > 50_000) {
+    return { ok: false, error: 'XML payload exceeds 50 KB safety limit.' }
+  }
+  // Security: Reject DTD/entity declarations (XXE prevention)
+  if (/<!DOCTYPE|<!ENTITY/i.test(trimmed)) {
+    return { ok: false, error: 'XML rejected: DOCTYPE and ENTITY declarations are disallowed for security.' }
+  }
+
+  const amtMatch = trimmed.match(/<Amt\s+Ccy="([A-Z]{3})"\s*>\s*([0-9]+(?:\.[0-9]{1,2})?)\s*<\/Amt>/)
+  if (!amtMatch) {
+    return { ok: false, error: 'Missing valid <Amt Ccy="USD">1234.56</Amt> element in camt.054 XML.' }
+  }
+  const currency = amtMatch[1].toUpperCase()
+  const amount = roundMoney(Number(amtMatch[2]))
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 50_000_000) {
+    return { ok: false, error: 'Parsed amount must be between $0.01 and $50,000,000.' }
+  }
+
+  const indMatch = trimmed.match(/<CdtDbtInd>\s*(DBIT|CRDT)\s*<\/CdtDbtInd>/i)
+  if (!indMatch) {
+    return { ok: false, error: 'Missing valid <CdtDbtInd>DBIT|CRDT</CdtDbtInd> indicator.' }
+  }
+  const creditDebit = indMatch[1].toUpperCase() as 'DBIT' | 'CRDT'
+
+  const msgIdMatch = trimmed.match(/<MsgId>\s*([^<]{1,64})\s*<\/MsgId>/)
+  const msgId = (msgIdMatch ? msgIdMatch[1].trim() : `CAMT054-${Date.now().toString(36).toUpperCase()}`).slice(0, 64)
+
+  const acctMatch = trimmed.match(/<Acct>[\s\S]{0,400}?<Id>\s*([^<\s]{3,40})\s*<\/Id>/)
+  const rawAcct = acctMatch ? acctMatch[1].trim().toUpperCase() : ''
+
+  const infoMatch = trimmed.match(/<AddtlNtryInf>\s*([^<]{1,140})\s*<\/AddtlNtryInf>/)
+  const description = (infoMatch ? infoMatch[1].trim() : `ISO 20022 camt.054 ${creditDebit} bank notification`).slice(0, 140)
+
+  const cpMatch = trimmed.match(/<Nm>\s*([^<]{1,80})\s*<\/Nm>/)
+  const counterparty = (cpMatch ? cpMatch[1].trim() : 'External Bank Feed (camt.054)').slice(0, 80)
+
+  const validEntities = ['US', 'SG', 'UK', 'EU', 'IN', 'AE']
+  let entityCode = 'US'
+  for (const code of validEntities) {
+    if (rawAcct.startsWith(`${code}-`) || rawAcct === code) {
+      entityCode = code
+      break
+    }
+  }
+  const defaultAccountByEntity: Record<string, string> = {
+    US: 'US-DEMO-00101',
+    SG: 'SG-DEMO-00201',
+    UK: 'UK-DEMO-00301',
+    EU: 'EU-DEMO-00401',
+    IN: 'IN-DEMO-00501',
+    AE: 'AE-DEMO-00601',
+  }
+  const accountNumber = rawAcct.includes('-DEMO-') ? rawAcct : defaultAccountByEntity[entityCode]
+
+  return {
+    ok: true,
+    msg_id: msgId,
+    entity_code: entityCode,
+    account_number: accountNumber,
+    credit_debit: creditDebit,
+    amount,
+    currency,
+    description,
+    counterparty,
+    excerpt: trimmed.slice(0, 220),
+  }
+}
+

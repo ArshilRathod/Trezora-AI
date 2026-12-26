@@ -127,6 +127,22 @@
       "policy_text": "Regulatory Guardrail REG-SNRR-003 (Synthetic Demonstration Rule — IFSCA SNRR Circular dated 19 June 2026): Non-administrative business receipts credited to an IFSC unit's onshore Special Non-Resident Rupee (SNRR) account must be remitted to the unit's designated IBU foreign-currency account within 30 working days of credit. Items at Working Day 20–30 raise a WARN deadline alert; items exceeding 30 working days trigger a compliance BLOCK. Demo fixture only — not legal advice.",
       "version": "1.0",
       "effective_date": "2026-06-19"
+    },
+    {
+      "code": "REG-GRCTC-004",
+      "name": "GRCTC Owned Fund & IFSC Staff Substance",
+      "category": "grctc_substance",
+      "rule_key": "grctc_owned_fund_and_staff",
+      "threshold_value": 200000.0,
+      "threshold_unit": "USD",
+      "approval_level": "approver",
+      "authority": "IFSCA",
+      "citation": "IFSCA GRCTC Circular (Feb 2025) & Finance Act 2026",
+      "jurisdiction": "GIFT-IFSC (India)",
+      "summary": "Owned Fund >= $0.20M & >= 5 Qualified IFSC Staff. Aurelia Treasury IFSC maintains $1.50M Owned Fund and 7 Qualified IFSC Staff (PASS).",
+      "policy_text": "Regulatory Guardrail REG-GRCTC-004 (Synthetic Demonstration Rule — IFSCA GRCTC Substance & Tax Safe Harbor): Registered Global/Regional Corporate Treasury Centres (GRCTCs) in GIFT-IFSC must maintain minimum Owned Fund of USD 0.20M and at least 5 full-time qualified personnel stationed in IFSC. Aurelia Treasury IFSC holds USD 1.50M Owned Fund and 7 qualified IFSC staff (PASS), supporting Income-tax Act 2025 s. 2(40)(v) / Finance Act 2026 safe harbor eligibility. Demo fixture only — not legal or tax advice.",
+      "version": "1.0",
+      "effective_date": "2025-04-01"
     }
   ]
 }

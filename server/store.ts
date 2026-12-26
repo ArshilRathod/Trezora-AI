@@ -379,6 +379,22 @@ export interface AuditLog {
   created_at: string
 }
 
+export interface BankFeedEvent {
+  id: string
+  preset_code: string | null
+  msg_id: string
+  entity_code: string
+  account_number: string
+  credit_debit: 'DBIT' | 'CRDT'
+  amount_usd: number
+  currency: string
+  description: string
+  counterparty: string
+  ingested_at: string
+  source_format: 'preset' | 'camt.054_xml'
+  raw_excerpt?: string
+}
+
 export interface Store {
   organizations: Organization[]
   users: User[]
@@ -399,6 +415,11 @@ export interface Store {
   scenarios: Scenario[]
   approvals: Approval[]
   auditLogs: AuditLog[]
+  injectedBankEvents: BankFeedEvent[]
+  aiKillSwitchActive: boolean
+  aiKillSwitchReason: string | null
+  guardrailBlocksCount: number
+  idleSweepEnabled: boolean
 }
 
 function makeRng(seed: number): () => number {
@@ -1726,6 +1747,11 @@ function buildSeedStore(isReset: boolean): Store {
     scenarios: [],
     approvals,
     auditLogs,
+    injectedBankEvents: [],
+    aiKillSwitchActive: false,
+    aiKillSwitchReason: null,
+    guardrailBlocksCount: 0,
+    idleSweepEnabled: true,
   }
 }
 

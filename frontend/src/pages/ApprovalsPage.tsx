@@ -25,9 +25,11 @@ interface Iso20022Tx {
   debtor_name: string
   debtor_account: string
   debtor_agent_bic: string
+  debtor_gfcsc?: string
   creditor_name: string
   creditor_account: string
   creditor_agent_bic: string
+  creditor_gfcsc?: string
   currency: string
   amount_usd: number
   purpose_code: string
@@ -48,6 +50,12 @@ interface Iso20022Preview {
   treasury_hub: string
   ibu_header_account: string
   settlement_rail: string
+  settlement_system?: string
+  operating_window?: string
+  branch_cutoff?: string
+  customer_credit_sla?: string
+  debtor_gfcsc?: string
+  creditor_gfcsc?: string
   settlement_speed: string
   currency: string
   total_amount_usd: number
@@ -494,6 +502,18 @@ export const ApprovalsPage: React.FC = () => {
                 <div className="text-[10px] text-[var(--text-muted)] uppercase">Creditor Account</div>
                 <div className="font-mono text-[11px] text-[var(--text-primary)] mt-0.5 truncate">
                   {isoPreview.transactions[0]?.creditor_account || 'US-OPER-USD-001'}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)] uppercase">GFCSC Codes</div>
+                <div className="font-mono text-[11px] font-semibold text-[var(--accent)] mt-0.5 truncate">
+                  {isoPreview.debtor_gfcsc || 'ICIC0GTD001'} → {isoPreview.creditor_gfcsc || 'HDFC0GTD002'}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5">
+                <div className="text-[10px] text-[var(--text-muted)] uppercase">FCSS Cutoff &amp; SLA</div>
+                <div className="font-mono text-[11px] font-semibold text-[var(--text-primary)] mt-0.5 truncate">
+                  {isoPreview.branch_cutoff || '4:30 PM IST'} · {isoPreview.customer_credit_sla || '<= 60 min'}
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 col-span-2 flex items-center justify-between gap-2">

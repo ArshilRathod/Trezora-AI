@@ -11,6 +11,7 @@ import {
   resetDemoStore,
   store,
   type Approval,
+  type BankFeedEvent,
   type FundingPlan,
   type User,
 } from './server/store.ts'
@@ -19,14 +20,17 @@ import {
   buildEffectiveSources,
   calculateBasketFxStress,
   calculateFxStress,
+  checkCopilotPromptGuardrail,
   computeForecastFromFlows,
   computeGlobalTreasurySummary,
+  computeIdleCashSweep,
   convertCurrency,
   evaluateFundingPlanCompliance,
   forecastEntityLiquidity,
   getFxRateMap,
   getLlmStatus,
   optimizeFunding,
+  parseCamt054Xml,
   runMultiAgentInvestigation,
   searchInternalPolicies,
   verifyFundingPlan,
@@ -438,6 +442,11 @@ async function startServer() {
       is_synthetic: ds.is_synthetic,
     }))
 
+    summary.idle_cash_sweep = computeIdleCashSweep(store, latestPlan || null)
+    summary.ai_kill_switch_active = store.aiKillSwitchActive
+    summary.injected_bank_events_count = store.injectedBankEvents.length
+    summary.guardrail_blocks_count = store.guardrailBlocksCount
+
     res.json(summary)
   })
 
@@ -614,12 +623,354 @@ async function startServer() {
       })
     }
 
+    const idleCashSweep = computeIdleCashSweep(store, {
+      allocations: opt.allocations,
+      hedged_savings_usd: opt.hedged_savings_usd,
+      duration_days: durationDays,
+    })
+
     res.json({
       funding_plan_id: planId,
       entity_code: ent.code,
       optimization: opt,
       verification,
       compliance,
+      idle_cash_sweep: idleCashSweep,
+    })
+  })
+
+  // ---- Idle Cash Yield Sweeper (GIFT-IFSC IBU) ----
+  app.get('/api/funding/idle-sweep', (_req: Request, res: Response) => {
+    res.json(computeIdleCashSweep(store, store.fundingPlans[0] || null))
+  })
+
+  app.post('/api/funding/idle-sweep/toggle', resolveUser, (req: AuthedRequest, res: Response) => {
+    const nextEnabled =
+      typeof req.body?.enabled === 'boolean' ? req.body.enabled : !store.idleSweepEnabled
+    const prev = store.idleSweepEnabled
+    store.idleSweepEnabled = nextEnabled
+    const result = computeIdleCashSweep(store, store.fundingPlans[0] || null)
+    recordAudit({
+      actor: req.user!.email,
+      actor_role: req.user!.role,
+      event_type: 'idle_sweep_toggled',
+      resource_type: 'idle_cash_sweeper',
+      resource_id: 'gift_ifsc_ibu_sweeper',
+      previous_state: { enabled: prev },
+      new_state: {
+        enabled: nextEnabled,
+        deployable_usd: result.total_deployable_usd,
+        projected_yield_30d_usd: result.projected_yield_30d_usd,
+      },
+      details: `Idle cash auto-sweep ${nextEnabled ? 'enabled' : 'paused'} (${nextEnabled ? `$${formatMoney(result.projected_yield_30d_usd)} 30d est. yield` : '$0 active sweep yield'}).`,
+    })
+    res.json(result)
+  })
+
+  // ---- Live ISO 20022 camt.054 Bank Feed & Shock Injector ----
+  app.get('/api/bank-feeds/events', (_req: Request, res: Response) => {
+    const activePresets = Array.from(
+      new Set(store.injectedBankEvents.map((e) => e.preset_code).filter(Boolean))
+    )
+    res.json({
+      events: store.injectedBankEvents,
+      active_presets: activePresets,
+      count: store.injectedBankEvents.length,
+    })
+  })
+
+  app.post('/api/bank-feeds/camt054', resolveUser, (req: AuthedRequest, res: Response) => {
+    const preset = typeof req.body?.preset === 'string' ? req.body.preset.trim().toUpperCase() : ''
+    const rawXml = typeof req.body?.rawXml === 'string' ? req.body.rawXml : ''
+
+    const buildSnapshot = () => {
+      const summary = computeGlobalTreasurySummary(store, 30)
+      const sgSrc = store.fundingSources.find((s) => s.code === 'IC_SG')
+      return {
+        total_global_cash_usd: summary.total_global_cash_usd,
+        total_funding_required_usd: summary.total_funding_required_usd,
+        ic_sg_cap_usd: sgSrc?.max_available_usd ?? 0,
+        idle_cash_sweep: computeIdleCashSweep(store, store.fundingPlans[0] || null),
+      }
+    }
+
+    let feedEvent: BankFeedEvent
+
+    if (preset) {
+      const allowed = ['US_CUSTOMS_DEBIT', 'SG_POOL_FREEZE', 'EU_RECEIVABLE_CREDIT']
+      if (!allowed.includes(preset)) {
+        res.status(400).json({ detail: `Unknown preset '${preset}'. Allowed: ${allowed.join(', ')}.` })
+        return
+      }
+      const existing = store.injectedBankEvents.find((e) => e.preset_code === preset)
+      if (existing) {
+        res.json({
+          status: 'already_injected',
+          already_injected: true,
+          event: existing,
+          events_count: store.injectedBankEvents.length,
+          dashboard_snapshot: buildSnapshot(),
+        })
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      if (preset === 'US_CUSTOMS_DEBIT') {
+        const usEnt = store.entities.find((e) => e.code === 'US')!
+        const amt = -750_000
+        store.cashFlows.push({
+          id: newId('cf'),
+          entity_id: usEnt.id,
+          entity_code: 'US',
+          account_number: 'US-DEMO-00101',
+          flow_date: new Date(Date.parse(BASE_DATE) + 4 * 86_400_000).toISOString().slice(0, 10),
+          day_offset: 4,
+          category: 'customs_duty',
+          description: 'US Customs & Tariff Debit (camt.054 live feed)',
+          amount_usd: amt,
+          amount_local: amt,
+          currency: 'USD',
+          status: 'scheduled',
+          counterparty: 'U.S. Customs & Border Protection (Demo)',
+          confidence: 1.0,
+          is_synthetic: true,
+        })
+        feedEvent = {
+          id: newId('bf'),
+          preset_code: 'US_CUSTOMS_DEBIT',
+          msg_id: 'CAMT054-US-CBP-750K',
+          entity_code: 'US',
+          account_number: 'US-DEMO-00101',
+          credit_debit: 'DBIT',
+          amount_usd: 750_000,
+          currency: 'USD',
+          description: 'Day 4 Customs Debit -$750,000 → US funding gap increases $3.50M → $4.25M',
+          counterparty: 'U.S. Customs & Border Protection (Demo)',
+          ingested_at: nowIso,
+          source_format: 'preset',
+        }
+      } else if (preset === 'SG_POOL_FREEZE') {
+        const sgSrc = store.fundingSources.find((s) => s.code === 'IC_SG')
+        if (sgSrc) {
+          sgSrc.max_available_usd = 1_000_000
+        }
+        feedEvent = {
+          id: newId('bf'),
+          preset_code: 'SG_POOL_FREEZE',
+          msg_id: 'CAMT054-SG-FREEZE-1M',
+          entity_code: 'SG',
+          account_number: 'SG-DEMO-00202',
+          credit_debit: 'DBIT',
+          amount_usd: 1_000_000,
+          currency: 'USD',
+          description: 'SG Pool Hold/Freeze → IC_SG cap throttled $2.00M → $1.00M',
+          counterparty: 'Meridian Asia Bank Hold (Demo)',
+          ingested_at: nowIso,
+          source_format: 'preset',
+        }
+      } else {
+        // EU_RECEIVABLE_CREDIT
+        const euAcc = store.accounts.find((a) => a.account_number === 'EU-DEMO-00401')
+        const creditUsd = 1_200_000
+        if (euAcc) {
+          euAcc.balance_usd = roundMoney(euAcc.balance_usd + creditUsd)
+          euAcc.balance_local = roundMoney(euAcc.balance_usd * euAcc.fx_rate_to_usd)
+        }
+        feedEvent = {
+          id: newId('bf'),
+          preset_code: 'EU_RECEIVABLE_CREDIT',
+          msg_id: 'CAMT054-EU-AR-1200K',
+          entity_code: 'EU',
+          account_number: 'EU-DEMO-00401',
+          credit_debit: 'CRDT',
+          amount_usd: creditUsd,
+          currency: 'USD',
+          description: 'EU Enterprise Receivable Credit +$1.20M → Global Cash +$1.20M & unlocks EU sweep',
+          counterparty: 'Rhein Industrie AG (camt.054)',
+          ingested_at: nowIso,
+          source_format: 'preset',
+        }
+      }
+    } else if (rawXml.trim().length > 0) {
+      const parsed = parseCamt054Xml(rawXml)
+      if (!parsed.ok) {
+        res.status(400).json({ detail: parsed.error })
+        return
+      }
+      const fxMap = getFxRateMap(store)
+      const rateToUsd = parsed.currency === 'USD' ? 1 : (fxMap.get(`${parsed.currency}/USD`) ?? 1)
+      const amountUsd = roundMoney(parsed.amount * rateToUsd)
+      const signedUsd = parsed.credit_debit === 'CRDT' ? amountUsd : -amountUsd
+
+      const targetAcc = store.accounts.find((a) => a.account_number === parsed.account_number)
+      if (targetAcc && parsed.credit_debit === 'CRDT') {
+        targetAcc.balance_usd = roundMoney(targetAcc.balance_usd + amountUsd)
+        targetAcc.balance_local = roundMoney(targetAcc.balance_usd * targetAcc.fx_rate_to_usd)
+      } else {
+        const ent = store.entities.find((e) => e.code === parsed.entity_code) || store.entities[0]
+        store.cashFlows.push({
+          id: newId('cf'),
+          entity_id: ent.id,
+          entity_code: ent.code,
+          account_number: parsed.account_number,
+          flow_date: new Date(Date.parse(BASE_DATE) + 2 * 86_400_000).toISOString().slice(0, 10),
+          day_offset: 2,
+          category: parsed.credit_debit === 'DBIT' ? 'bank_feed_debit' : 'bank_feed_credit',
+          description: parsed.description,
+          amount_usd: signedUsd,
+          amount_local: roundMoney(signedUsd * (fxMap.get(`USD/${ent.functional_currency}`) ?? 1)),
+          currency: parsed.currency,
+          status: 'scheduled',
+          counterparty: parsed.counterparty,
+          confidence: 1.0,
+          is_synthetic: true,
+        })
+      }
+
+      feedEvent = {
+        id: newId('bf'),
+        preset_code: null,
+        msg_id: parsed.msg_id,
+        entity_code: parsed.entity_code,
+        account_number: parsed.account_number,
+        credit_debit: parsed.credit_debit,
+        amount_usd: amountUsd,
+        currency: parsed.currency,
+        description: parsed.description,
+        counterparty: parsed.counterparty,
+        ingested_at: new Date().toISOString(),
+        source_format: 'camt.054_xml',
+        raw_excerpt: parsed.excerpt,
+      }
+    } else {
+      res.status(400).json({ detail: 'Provide either a valid preset code or rawXml camt.054 payload.' })
+      return
+    }
+
+    store.injectedBankEvents.unshift(feedEvent)
+    store.financialEvents.unshift({
+      id: newId('evt'),
+      entity_id: store.entities.find((e) => e.code === feedEvent.entity_code)?.id || null,
+      event_type: 'camt054_bank_feed',
+      severity: feedEvent.credit_debit === 'DBIT' ? 'warning' : 'info',
+      priority: feedEvent.credit_debit === 'DBIT' ? 'high' : 'normal',
+      title: `camt.054 ${feedEvent.credit_debit}: ${feedEvent.entity_code} ${feedEvent.credit_debit === 'CRDT' ? '+' : '-'}$${formatMoneyInt(feedEvent.amount_usd)}`,
+      description: feedEvent.description,
+      amount_usd: feedEvent.credit_debit === 'CRDT' ? feedEvent.amount_usd : -feedEvent.amount_usd,
+      event_date: BASE_DATE,
+      metadata: { msg_id: feedEvent.msg_id, account_number: feedEvent.account_number, source_format: feedEvent.source_format },
+      created_at: feedEvent.ingested_at,
+    })
+
+    const snapshot = buildSnapshot()
+    recordAudit({
+      actor: req.user!.email,
+      actor_role: req.user!.role,
+      event_type: 'camt054_ingested',
+      resource_type: 'bank_feed_event',
+      resource_id: feedEvent.id,
+      new_state: {
+        msg_id: feedEvent.msg_id,
+        preset_code: feedEvent.preset_code,
+        entity_code: feedEvent.entity_code,
+        credit_debit: feedEvent.credit_debit,
+        amount_usd: feedEvent.amount_usd,
+        global_cash_usd: snapshot.total_global_cash_usd,
+        funding_required_usd: snapshot.total_funding_required_usd,
+      },
+      details: `Ingested ISO 20022 camt.054 (${feedEvent.msg_id}): ${feedEvent.description}`,
+    })
+
+    res.status(201).json({
+      status: 'ingested',
+      already_injected: false,
+      event: feedEvent,
+      events_count: store.injectedBankEvents.length,
+      dashboard_snapshot: snapshot,
+    })
+  })
+
+  // ---- RBI FREE-AI & 2026 Model Risk Management (MRM) Governance ----
+  app.get('/api/governance/mrm', (_req: Request, res: Response) => {
+    const llm = getLlmStatus()
+    res.json({
+      framework: 'RBI FREE-AI Framework & 2026 MRM Standard',
+      guardrail_rule: 'RBI-FREE-AI-GUARD-01',
+      ai_kill_switch_active: store.aiKillSwitchActive,
+      ai_kill_switch_reason: store.aiKillSwitchReason,
+      guardrail_blocks_count: store.guardrailBlocksCount,
+      deterministic_engines_status: 'ONLINE',
+      protected_policies: ['POL-IC-001', 'POL-APR-004', 'REG-FEMA-002', 'REG-GRCTC-004'],
+      model_inventory: [
+        {
+          id: 'MDL-DET-001',
+          name: 'Deterministic Liquidity, ACT/365 & Yield Engine',
+          tier: 'Tier 1 (Zero LLM)',
+          provider: 'Trezora Core (server/engines.ts)',
+          validation_status: 'PASS',
+          kill_switch_scope: 'Always Online',
+          controls: 'ROUND_HALF_UP · Double-Entry Verify · Tamper Guard',
+        },
+        {
+          id: 'MDL-AGT-002',
+          name: 'Multi-Agent Treasury Orchestrator (9 Agents)',
+          tier: 'Tier 2 (Advisory)',
+          provider: llm.mode === 'live_gemini' ? `Gemini (${llm.model})` : 'Deterministic Replay Fallback',
+          validation_status: store.aiKillSwitchActive ? 'PAUSED' : 'PASS',
+          kill_switch_scope: 'Kill-Switch Controlled',
+          controls: '423 Locked Override · Auto-Replan Audit · Human Sign-Off',
+        },
+        {
+          id: 'MDL-CPL-003',
+          name: 'Treasury Copilot + Prompt-Injection Guardrail',
+          tier: 'Tier 2 (Read-Only Q&A)',
+          provider: 'RBI-FREE-AI-GUARD-01 + Grounded Context',
+          validation_status: 'PASS',
+          kill_switch_scope: 'Pre-LLM Guardrail Active',
+          controls: 'Regex Policy-Bypass Shield · Immutable Audit Logging',
+        },
+      ],
+    })
+  })
+
+  app.post('/api/governance/kill-switch', resolveUser, (req: AuthedRequest, res: Response) => {
+    const allowedRoles = new Set(['administrator', 'approver', 'treasury_manager'])
+    if (!allowedRoles.has(req.user!.role)) {
+      res.status(403).json({
+        detail: `RBAC denied: role '${req.user!.role}' cannot toggle the AI Governance Kill Switch. Required: treasury_manager, approver, or administrator.`,
+      })
+      return
+    }
+    const prev = store.aiKillSwitchActive
+    const next = typeof req.body?.active === 'boolean' ? req.body.active : !store.aiKillSwitchActive
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim().length > 0
+        ? req.body.reason.trim().slice(0, 180)
+        : next
+          ? 'Manual governance pause triggered under RBI FREE-AI MRM oversight.'
+          : null
+
+    store.aiKillSwitchActive = next
+    store.aiKillSwitchReason = next ? reason : null
+
+    recordAudit({
+      actor: req.user!.email,
+      actor_role: req.user!.role,
+      event_type: next ? 'ai_kill_switch_activated' : 'ai_kill_switch_deactivated',
+      resource_type: 'ai_governance',
+      resource_id: 'rbi_free_ai_kill_switch',
+      previous_state: { active: prev },
+      new_state: { active: next, reason: store.aiKillSwitchReason },
+      details: next
+        ? `AI Kill Switch ACTIVATED by ${req.user!.email}. Multi-agent investigations return 423 Locked; deterministic engines stay online.`
+        : `AI Kill Switch DEACTIVATED by ${req.user!.email}. Multi-agent investigations resumed.`,
+    })
+
+    res.json({
+      ai_kill_switch_active: store.aiKillSwitchActive,
+      ai_kill_switch_reason: store.aiKillSwitchReason,
+      deterministic_engines_status: 'ONLINE',
+      updated_by: req.user!.email,
     })
   })
 
@@ -962,6 +1313,14 @@ async function startServer() {
   }
 
   app.post('/api/agents/investigate', resolveUser, async (req: AuthedRequest, res: Response) => {
+    if (store.aiKillSwitchActive) {
+      res.status(423).json({
+        detail: 'AI agent execution is paused by the RBI FREE-AI Governance Kill Switch. Deterministic optimization, FX, and approval engines remain online.',
+        code: 'AI_KILL_SWITCH_ACTIVE',
+        reason: store.aiKillSwitchReason,
+      })
+      return
+    }
     const baseResult = runMultiAgentInvestigation(store, {
       query: String(req.body?.query || 'Investigate US liquidity shortage'),
       entity_code: req.body?.entity_code,
@@ -977,6 +1336,14 @@ async function startServer() {
   })
 
   app.post('/api/agents/investigate/stream', resolveUser, async (req: AuthedRequest, res: Response) => {
+    if (store.aiKillSwitchActive) {
+      res.status(423).json({
+        detail: 'AI agent streaming is paused by the RBI FREE-AI Governance Kill Switch. Deterministic optimization, FX, and approval engines remain online.',
+        code: 'AI_KILL_SWITCH_ACTIVE',
+        reason: store.aiKillSwitchReason,
+      })
+      return
+    }
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
@@ -1064,6 +1431,45 @@ async function startServer() {
     const question = String(req.body?.question || '').trim()
     if (question.length < 2) {
       res.status(400).json({ detail: 'Question must be at least 2 characters.' })
+      return
+    }
+    const guard = checkCopilotPromptGuardrail(question)
+    if (guard.triggered) {
+      store.guardrailBlocksCount += 1
+      recordAudit({
+        actor: 'copilot.guardrail@trezora.demo',
+        actor_role: 'system_guardrail',
+        event_type: 'genai_guardrail_triggered',
+        resource_type: 'copilot_query',
+        resource_id: guard.blocked_rule,
+        new_state: {
+          blocked_rule: guard.blocked_rule,
+          matched_pattern: guard.matched_pattern,
+          protected_policies: guard.protected_policies,
+          guardrail_blocks_count: store.guardrailBlocksCount,
+          prompt_excerpt: question.slice(0, 140),
+        },
+        details: `Blocked policy-bypass prompt under ${guard.blocked_rule} (${guard.matched_pattern}).`,
+      })
+      res.json({
+        question,
+        answer: guard.refusal,
+        guardrail_triggered: true,
+        blocked_rule: guard.blocked_rule,
+        protected_policies: guard.protected_policies,
+        guardrail_blocks_count: store.guardrailBlocksCount,
+        tool_calls: [
+          {
+            tool: 'rbi_free_ai_prompt_guard',
+            input: { pattern: guard.matched_pattern },
+            output_summary: `BLOCKED (${guard.blocked_rule})`,
+          },
+        ],
+        evidence_refs: ['RBI-FREE-AI-GUARD-01', ...guard.protected_policies],
+        execution_mode: 'deterministic_guardrail',
+        llm_model: 'none (blocked pre-LLM)',
+        is_synthetic_data: true,
+      })
       return
     }
     const base = answerCopilotQuery(store, question)
