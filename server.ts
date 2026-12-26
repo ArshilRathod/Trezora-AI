@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   BASE_DATE,
+  DEMO_SEED,
+  FX_FORWARD_HEDGE_RATES_ANNUAL,
   newId,
   recordAudit,
   resetDemoStore,
@@ -15,6 +17,7 @@ import {
 import {
   answerCopilotQuery,
   buildEffectiveSources,
+  calculateBasketFxStress,
   calculateFxStress,
   computeForecastFromFlows,
   computeGlobalTreasurySummary,
@@ -30,6 +33,8 @@ import {
 } from './server/engines.ts'
 import { createAccessToken, decodeAccessToken, hasPermission, verifyPassword } from './server/security.ts'
 import { formatMoney, formatMoneyInt, formatSigned, roundMoney, toNum } from './server/money.ts'
+import { buildIso20022Pacs008Preview } from './server/iso20022.ts'
+import { generateExecutiveBrief, synthesizeCopilotAnswer } from './server/llm.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT) || 3000
@@ -86,11 +91,13 @@ function sanitizeUser(u: User) {
 }
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? '')
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-    return `"${s.replace(/"/g, '""')}"`
+  const raw = String(val ?? '')
+  const isNumeric = typeof val === 'number' || /^-?\d+(\.\d+)?$/.test(raw)
+  const safe = !isNumeric && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+  if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+    return `"${safe.replace(/"/g, '""')}"`
   }
-  return s
+  return safe
 }
 
 async function startServer() {
@@ -305,11 +312,38 @@ async function startServer() {
       id: ev.id,
       event_type: ev.event_type,
       severity: ev.severity,
+      priority: ev.priority || ev.severity,
       title: ev.title,
       description: ev.description,
       amount_usd: ev.amount_usd,
       event_date: ev.event_date,
+      metadata: ev.metadata || null,
     }))
+
+    const primaryOrg = store.organizations[0]
+    summary.treasury_hub = primaryOrg
+      ? {
+          name: primaryOrg.treasury_hub_name,
+          ibu_header_account: primaryOrg.ibu_header_account,
+          ibu_currencies: primaryOrg.ibu_currencies,
+          grctc_framework: primaryOrg.grctc_framework,
+          snrr_account_ref: primaryOrg.snrr_account_ref,
+        }
+      : null
+
+    summary.regulatory_alerts = store.financialEvents
+      .filter((ev) => ev.event_type === 'snrr_sweep_deadline' || ev.priority === 'high')
+      .map((ev) => ({
+        id: ev.id,
+        event_type: ev.event_type,
+        severity: ev.severity,
+        priority: ev.priority || 'high',
+        title: ev.title,
+        description: ev.description,
+        amount_usd: ev.amount_usd,
+        event_date: ev.event_date,
+        metadata: ev.metadata || null,
+      }))
 
     summary.recent_investigations = store.investigations.slice(0, 5).map((inv) => ({
       id: inv.id,
@@ -328,6 +362,42 @@ async function startServer() {
         allocByCode.set(al.source_code, al.allocated_amount_usd)
       }
     }
+    summary.accounts_count = allowedCodes.size > 0
+      ? store.accounts.filter((a) => allowedCodes.has(a.entity_code)).length
+      : store.accounts.length
+    if (latestPlan) {
+      const alreadyHedged = Boolean(latestPlan.assumptions_json?.fx_hedge_included)
+      const latestHedgeCost = alreadyHedged
+        ? Number(latestPlan.assumptions_json?.fx_hedge_cost_usd || 0)
+        : latestPlan.allocations.reduce((s, a) => {
+            const src = store.fundingSources.find((f) => f.code === a.source_code)
+            const ccy = src?.funding_currency || 'USD'
+            if (ccy === 'USD' || a.allocated_amount_usd <= 0) return s
+            const annual = src?.fx_hedge_annual_rate ?? (FX_FORWARD_HEDGE_RATES_ANNUAL[ccy]?.annual_rate || 0)
+            return roundMoney(s + roundMoney(a.allocated_amount_usd * annual * (latestPlan.duration_days / 365)))
+          }, 0)
+      const hedgedAllIn = alreadyHedged
+        ? roundMoney(Number(latestPlan.assumptions_json?.hedged_all_in_cost_usd ?? latestPlan.total_cost_usd))
+        : roundMoney(latestPlan.total_cost_usd + latestHedgeCost)
+      const hedgedSavings = roundMoney(latestPlan.alternative_cost_usd - hedgedAllIn)
+      const hedgedSavingsPct = latestPlan.alternative_cost_usd > 0
+        ? Math.round((hedgedSavings / latestPlan.alternative_cost_usd) * 1000) / 10
+        : 0
+      summary.latest_funding_plan = {
+        id: latestPlan.id,
+        entity_code: latestPlan.entity_code,
+        required_amount_usd: latestPlan.required_amount_usd,
+        total_cost_usd: latestPlan.total_cost_usd,
+        hedged_all_in_cost_usd: hedgedAllIn,
+        alternative_cost_usd: latestPlan.alternative_cost_usd,
+        savings_usd: latestPlan.savings_usd,
+        hedged_savings_usd: hedgedSavings,
+        hedged_savings_pct: hedgedSavingsPct,
+      }
+    } else {
+      summary.latest_funding_plan = null
+    }
+
     summary.funding_utilization = [...store.fundingSources]
       .sort((a, b) => a.priority_rank - b.priority_rank)
       .map((s) => ({
@@ -337,6 +407,12 @@ async function startServer() {
         max_available_usd: s.max_available_usd,
         utilized_usd: allocByCode.get(s.code) || 0,
         annual_interest_rate: s.annual_interest_rate,
+        variable_fee_rate: s.variable_fee_rate,
+        settlement_rail: s.settlement_rail,
+        settlement_rail_code: s.settlement_rail_code,
+        settlement_speed: s.settlement_speed,
+        debit_ibu_account: s.debit_ibu_account,
+        credit_ibu_account: s.credit_ibu_account,
       }))
 
     const rates = getFxRateMap(store)
@@ -392,7 +468,7 @@ async function startServer() {
     res.json([...store.fundingSources].sort((a, b) => a.priority_rank - b.priority_rank))
   })
 
-  app.patch('/api/funding/sources/:sourceCode', resolveUser, (req: AuthedRequest, res: Response) => {
+  app.patch('/api/funding/sources/:sourceCode', requirePermission('optimize'), (req: AuthedRequest, res: Response) => {
     const code = String(req.params.sourceCode).toUpperCase()
     const src = store.fundingSources.find((s) => s.code === code)
     if (!src) {
@@ -469,6 +545,10 @@ async function startServer() {
           min_projected_balance_before_funding_usd: fc.min_projected_balance_usd,
           min_reserve_usd: ent.min_cash_reserve_usd,
           source_limits_by_code: limitsMap,
+          reported_fx_hedge_cost_usd: opt.total_fx_hedge_cost_usd,
+          reported_hedged_total_cost_usd: opt.hedged_total_cost_usd,
+          reported_hedged_savings_usd: opt.hedged_savings_usd,
+          alternative_bank_only_cost_usd: opt.alternative_bank_only_cost_usd,
         })
       : { verified: false, status: 'rejected', issues: [opt.explanation], checks: [] }
 
@@ -513,6 +593,11 @@ async function startServer() {
           interest_cost_usd: a.interest_cost_usd,
           variable_fee_cost_usd: a.variable_fee_cost_usd,
           total_cost_usd: a.total_cost_usd,
+          settlement_rail: a.settlement_rail,
+          settlement_rail_code: a.settlement_rail_code,
+          settlement_speed: a.settlement_speed,
+          debit_ibu_account: a.debit_ibu_account,
+          credit_ibu_account: a.credit_ibu_account,
         })),
         created_at: new Date().toISOString(),
       }
@@ -578,6 +663,7 @@ async function startServer() {
     const { sources, limitsMap } = buildEffectiveSources(store, req.body?.custom_source_limits)
     const opt = optimizeFunding({ required_amount_usd: required, sources, duration_days: durationDays })
     const tamperedCost = roundMoney(Math.max(0, opt.total_cost_usd - 5000))
+    const tamperedHedgedTotal = roundMoney(Math.max(0, (opt.hedged_total_cost_usd ?? opt.total_cost_usd) - 5000))
     const verification = verifyFundingPlan({
       required_amount_usd: required,
       allocations: opt.allocations as Array<Record<string, unknown>>,
@@ -586,10 +672,17 @@ async function startServer() {
       min_projected_balance_before_funding_usd: fc.min_projected_balance_usd,
       min_reserve_usd: ent.min_cash_reserve_usd,
       source_limits_by_code: limitsMap,
+      reported_fx_hedge_cost_usd: opt.total_fx_hedge_cost_usd,
+      reported_hedged_total_cost_usd: tamperedHedgedTotal,
+      reported_hedged_savings_usd: opt.hedged_savings_usd,
+      alternative_bank_only_cost_usd: opt.alternative_bank_only_cost_usd,
     })
     res.json({
+      tampered_field: 'reported_total_cost_usd',
+      tampered_delta_usd: roundMoney(tamperedCost - opt.total_cost_usd),
       tampered_reported_cost_usd: tamperedCost,
       actual_cost_usd: opt.total_cost_usd,
+      actual_hedged_total_cost_usd: opt.hedged_total_cost_usd,
       verification,
     })
   })
@@ -639,11 +732,122 @@ async function startServer() {
   })
 
   app.post('/api/fx/stress-test', (req: Request, res: Response) => {
+    const mode = String(req.body?.mode || '').toLowerCase()
+    const preset = String(req.body?.preset || '').toLowerCase()
+    const hedgeRatio = toNum(req.body?.hedge_ratio ?? 0)
+    const durationDays = Math.min(180, Math.max(1, Number(req.body?.duration_days) || 30))
+
+    if (mode === 'basket' || preset === 'active_funding_plan' || Array.isArray(req.body?.basket_legs)) {
+      const rates = getFxRateMap(store)
+      const stressOverrides: Record<string, number> = req.body?.stress_rates || {}
+      let legs = Array.isArray(req.body?.basket_legs) ? req.body.basket_legs : []
+      let unhedgedSavings = 5273.97
+      let bankOnlyCost = 21886.99
+
+      if (legs.length === 0) {
+        const activePlan = store.fundingPlans[0]
+        if (activePlan) {
+          unhedgedSavings = activePlan.savings_usd
+          bankOnlyCost = activePlan.alternative_cost_usd
+          legs = activePlan.allocations
+            .filter((a) => a.allocated_amount_usd > 0)
+            .map((a) => {
+              const src = store.fundingSources.find((s) => s.code === a.source_code)
+              const ccy = src?.funding_currency || (a.source_code === 'IC_SG' ? 'SGD' : a.source_code === 'IC_UK' ? 'GBP' : 'USD')
+              const baseRate = rates.get(`USD/${ccy}`) ?? 1
+              const defaultStress = ccy === 'SGD' ? 1.46 : ccy === 'GBP' ? 0.84 : baseRate
+              const stressRate = stressOverrides[ccy] != null ? toNum(stressOverrides[ccy]) : defaultStress
+              const rateEntry = FX_FORWARD_HEDGE_RATES_ANNUAL[ccy] || FX_FORWARD_HEDGE_RATES_ANNUAL.USD
+              return {
+                source_code: a.source_code,
+                source_name: a.source_name,
+                currency: ccy,
+                pair: `USD/${ccy}`,
+                amount_usd: a.allocated_amount_usd,
+                base_rate: baseRate,
+                stress_rate: stressRate,
+                annual_hedge_rate: src?.fx_hedge_annual_rate ?? rateEntry.annual_rate,
+                duration_days: activePlan.duration_days || durationDays,
+              }
+            })
+            .filter((l) => l.currency !== 'USD')
+        } else {
+          const usEnt = store.entities.find((e) => e.code === 'US') || store.entities[0]
+          const fc = forecastEntityLiquidity(store, usEnt, 30)
+          const { sources } = buildEffectiveSources(store)
+          const opt = optimizeFunding({
+            required_amount_usd: fc.required_funding_usd || 3_500_000,
+            sources,
+            duration_days: durationDays,
+            entity_borrowing_limit_usd: usEnt.borrowing_limit_usd,
+          })
+          unhedgedSavings = opt.savings_usd
+          bankOnlyCost = opt.alternative_bank_only_cost_usd
+          legs = opt.allocations
+            .filter((a) => a.allocated_amount_usd > 0 && a.funding_currency !== 'USD')
+            .map((a) => {
+              const ccy = a.funding_currency
+              const baseRate = rates.get(`USD/${ccy}`) ?? 1
+              const defaultStress = ccy === 'SGD' ? 1.46 : ccy === 'GBP' ? 0.84 : baseRate
+              return {
+                source_code: a.source_code,
+                source_name: a.source_name,
+                currency: ccy,
+                pair: `USD/${ccy}`,
+                amount_usd: a.allocated_amount_usd,
+                base_rate: baseRate,
+                stress_rate: stressOverrides[ccy] != null ? toNum(stressOverrides[ccy]) : defaultStress,
+                annual_hedge_rate: a.fx_hedge_annual_rate,
+                duration_days: durationDays,
+              }
+            })
+        }
+      }
+
+      if (legs.length === 0) {
+        // Fallback to standard $2.0M SGD + $1.5M GBP basket
+        legs = [
+          {
+            source_code: 'IC_SG',
+            source_name: 'Singapore Entity Intercompany Pool',
+            currency: 'SGD',
+            pair: 'USD/SGD',
+            amount_usd: 2_000_000,
+            base_rate: rates.get('USD/SGD') ?? 1.35,
+            stress_rate: stressOverrides.SGD != null ? toNum(stressOverrides.SGD) : 1.46,
+            annual_hedge_rate: FX_FORWARD_HEDGE_RATES_ANNUAL.SGD.annual_rate,
+            duration_days: durationDays,
+          },
+          {
+            source_code: 'IC_UK',
+            source_name: 'UK Entity Intercompany Pool',
+            currency: 'GBP',
+            pair: 'USD/GBP',
+            amount_usd: 1_500_000,
+            base_rate: rates.get('USD/GBP') ?? 0.79,
+            stress_rate: stressOverrides.GBP != null ? toNum(stressOverrides.GBP) : 0.84,
+            annual_hedge_rate: FX_FORWARD_HEDGE_RATES_ANNUAL.GBP.annual_rate,
+            duration_days: durationDays,
+          },
+        ]
+      }
+
+      res.json(
+        calculateBasketFxStress({
+          legs,
+          hedge_ratio: hedgeRatio,
+          duration_days: durationDays,
+          unhedged_interest_savings_usd: unhedgedSavings,
+          bank_only_cost_usd: bankOnlyCost,
+        })
+      )
+      return
+    }
+
     const baseCcy = String(req.body?.base_currency || 'USD').toUpperCase()
     const quoteCcy = String(req.body?.quote_currency || 'SGD').toUpperCase()
     const amount = toNum(req.body?.amount ?? 3_500_000)
     const stressRate = toNum(req.body?.stress_rate ?? 1.46)
-    const hedgeRatio = toNum(req.body?.hedge_ratio ?? 0)
     let baseRate = req.body?.base_rate != null ? toNum(req.body.base_rate) : null
     if (!baseRate) {
       const q = store.fxQuotes.find((x) => x.base_currency === baseCcy && x.quote_currency === quoteCcy)
@@ -661,6 +865,7 @@ async function startServer() {
         base_rate: baseRate,
         stress_rate: stressRate,
         hedge_ratio: hedgeRatio,
+        duration_days: durationDays,
       })
     )
   })
@@ -705,8 +910,59 @@ async function startServer() {
     })
   })
 
-  app.post('/api/agents/investigate', resolveUser, (req: AuthedRequest, res: Response) => {
-    const result = runMultiAgentInvestigation(store, {
+  async function enrichInvestigationWithGemini(
+    result: ReturnType<typeof runMultiAgentInvestigation>
+  ) {
+    const brief = await generateExecutiveBrief({
+      investigation_id: result.investigation_id,
+      title: result.title,
+      required_funding_usd: result.optimization.required_amount_usd,
+      unhedged_total_cost_usd: result.optimization.total_cost_usd,
+      fx_hedge_cost_usd: result.optimization.total_fx_hedge_cost_usd,
+      hedged_total_cost_usd: result.optimization.hedged_total_cost_usd,
+      bank_only_cost_usd: result.optimization.alternative_bank_only_cost_usd,
+      net_hedged_savings_usd: result.optimization.hedged_savings_usd,
+      allocations: result.optimization.allocations.map((a) => ({
+        source_code: a.source_code,
+        allocated_amount_usd: a.allocated_amount_usd,
+        hedged_total_cost_usd: a.hedged_total_cost_usd,
+      })),
+      policy_intervention: result.policy_intervention,
+      compliance_status: result.compliance_status,
+      verification_status: result.verification_status,
+      fx_stress: {
+        pair: 'USD/SGD',
+        base_rate: result.fx_stress.base_rate,
+        stress_rate: result.fx_stress.stress_rate,
+        base_value: result.fx_stress.base_value,
+        stress_value: result.fx_stress.stress_value,
+        pct_diff: result.fx_stress.percentage_difference,
+      },
+      deterministic_summary: result.executive_summary,
+    })
+
+    if (!brief) return result
+
+    const combinedSummary = `${brief.text}\n\nVerified Deterministic Summary: ${result.executive_summary}`
+    const stored = store.investigations.find((x) => x.id === result.investigation_id)
+    if (stored) {
+      stored.execution_mode = brief.mode
+      stored.llm_model = brief.model
+      stored.summary = combinedSummary
+    }
+
+    return {
+      ...result,
+      execution_mode: brief.mode,
+      llm_model: brief.model,
+      llm_detail: `live_gemini (${brief.model}) — narrative polished from verified deterministic outputs.`,
+      summary: combinedSummary,
+      executive_summary: combinedSummary,
+    }
+  }
+
+  app.post('/api/agents/investigate', resolveUser, async (req: AuthedRequest, res: Response) => {
+    const baseResult = runMultiAgentInvestigation(store, {
       query: String(req.body?.query || 'Investigate US liquidity shortage'),
       entity_code: req.body?.entity_code,
       horizon_days: Number(req.body?.horizon_days) || 30,
@@ -716,10 +972,11 @@ async function startServer() {
       auto_submit_approval: Boolean(req.body?.auto_submit_approval),
       triggered_by: req.user!.email,
     })
-    res.json(result)
+    const enriched = await enrichInvestigationWithGemini(baseResult)
+    res.json(enriched)
   })
 
-  app.post('/api/agents/investigate/stream', resolveUser, (req: AuthedRequest, res: Response) => {
+  app.post('/api/agents/investigate/stream', resolveUser, async (req: AuthedRequest, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
@@ -730,7 +987,7 @@ async function startServer() {
     }
 
     try {
-      const result = runMultiAgentInvestigation(
+      const baseResult = runMultiAgentInvestigation(
         store,
         {
           query: String(req.body?.query || 'Investigate US liquidity shortage'),
@@ -746,7 +1003,8 @@ async function startServer() {
           writeEvent(String(evt.event || 'message'), evt)
         }
       )
-      writeEvent('complete', result as unknown as Record<string, unknown>)
+      const enriched = await enrichInvestigationWithGemini(baseResult)
+      writeEvent('complete', enriched as unknown as Record<string, unknown>)
     } catch (err) {
       writeEvent('error', { message: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -802,13 +1060,34 @@ async function startServer() {
   })
 
   // ---- Copilot ----
-  app.post('/api/copilot/query', (req: Request, res: Response) => {
+  app.post('/api/copilot/query', async (req: Request, res: Response) => {
     const question = String(req.body?.question || '').trim()
     if (question.length < 2) {
       res.status(400).json({ detail: 'Question must be at least 2 characters.' })
       return
     }
-    res.json(answerCopilotQuery(store, question))
+    const base = answerCopilotQuery(store, question)
+    const snrrAlert = store.financialEvents.find((ev) => ev.event_type === 'snrr_sweep_deadline')
+    const synth = await synthesizeCopilotAnswer(question, {
+      deterministic_answer: base.answer,
+      tool_calls: base.tool_calls,
+      data: base.data,
+      evidence_refs: base.evidence_refs,
+      snrr_alert: snrrAlert
+        ? { title: snrrAlert.title, description: snrrAlert.description, amount_usd: snrrAlert.amount_usd }
+        : null,
+    })
+    if (synth) {
+      res.json({
+        ...base,
+        answer: synth.text,
+        deterministic_answer: base.answer,
+        execution_mode: synth.mode,
+        llm_model: synth.model,
+      })
+      return
+    }
+    res.json(base)
   })
 
   // ---- Scenario Lab ----
@@ -874,15 +1153,76 @@ async function startServer() {
           })
         : { verified: true, status: 'verified', checks: [], issues: [] }
 
+    const rates = getFxRateMap(store)
+    const sgBase = rates.get('USD/SGD') ?? 1.35
+    const gbBase = rates.get('USD/GBP') ?? 0.79
+    const stressSgRate = toNum(params.fx_stress_rate ?? 1.46)
+    const shockMultiplier = sgBase > 0 ? stressSgRate / sgBase : 1
+    const basketLegs = opt.allocations
+      .filter((a) => a.allocated_amount_usd > 0 && a.funding_currency !== 'USD')
+      .map((a) => {
+        const ccy = a.funding_currency
+        const baseRate = rates.get(`USD/${ccy}`) ?? 1
+        return {
+          source_code: a.source_code,
+          source_name: a.source_name,
+          currency: ccy,
+          pair: `USD/${ccy}`,
+          amount_usd: a.allocated_amount_usd,
+          base_rate: baseRate,
+          stress_rate: Math.round(baseRate * shockMultiplier * 10000) / 10000,
+          annual_hedge_rate: a.fx_hedge_annual_rate,
+          duration_days: params.duration_days,
+        }
+      })
     const fx = calculateFxStress({
       amount: 3_500_000,
       base_currency: 'USD',
       quote_currency: 'SGD',
-      base_rate: 1.35,
-      stress_rate: toNum(params.fx_stress_rate ?? 1.46),
+      base_rate: sgBase,
+      stress_rate: stressSgRate,
     })
+    const basketFx =
+      basketLegs.length > 0
+        ? calculateBasketFxStress({
+            legs: basketLegs,
+            hedge_ratio: 0,
+            duration_days: params.duration_days,
+            unhedged_interest_savings_usd: opt.savings_usd,
+            bank_only_cost_usd: opt.alternative_bank_only_cost_usd,
+          })
+        : calculateBasketFxStress({
+            legs: [
+              {
+                source_code: 'IC_SG',
+                source_name: 'Singapore Entity Intercompany Pool',
+                currency: 'SGD',
+                pair: 'USD/SGD',
+                amount_usd: 2_000_000,
+                base_rate: sgBase,
+                stress_rate: stressSgRate,
+                annual_hedge_rate: FX_FORWARD_HEDGE_RATES_ANNUAL.SGD.annual_rate,
+                duration_days: params.duration_days,
+              },
+              {
+                source_code: 'IC_UK',
+                source_name: 'UK Entity Intercompany Pool',
+                currency: 'GBP',
+                pair: 'USD/GBP',
+                amount_usd: 1_500_000,
+                base_rate: gbBase,
+                stress_rate: Math.round(gbBase * shockMultiplier * 10000) / 10000,
+                annual_hedge_rate: FX_FORWARD_HEDGE_RATES_ANNUAL.GBP.annual_rate,
+                duration_days: params.duration_days,
+              },
+            ],
+            hedge_ratio: 0,
+            duration_days: params.duration_days,
+            unhedged_interest_savings_usd: opt.savings_usd,
+            bank_only_cost_usd: opt.alternative_bank_only_cost_usd,
+          })
 
-    return { forecast: fc, optimization: opt, verification: ver, fx_stress: fx }
+    return { forecast: fc, optimization: opt, verification: ver, fx_stress: fx, basket_fx_stress: basketFx }
   }
 
   app.post('/api/scenarios/run', resolveUser, (req: AuthedRequest, res: Response) => {
@@ -992,15 +1332,45 @@ async function startServer() {
   app.get('/api/compliance/policies', (_req: Request, res: Response) => {
     res.json({
       internal_policies: [...store.policies].sort((a, b) => a.code.localeCompare(b.code)),
+      regulatory_guardrails: [...store.regulatoryGuardrails].sort((a, b) => a.code.localeCompare(b.code)),
       regulatory_placeholders: store.regulatoryDocs,
       disclaimer:
-        'All active policies shown are synthetic INTERNAL corporate treasury policies. External regulatory documents (IFSCA/RBI) are architectural placeholder slots only — not fabricated citations.',
+        'Internal corporate treasury policies (POL-*) and GIFT-IFSC / FEMA guardrails (REG-*) shown here are synthetic demonstration fixtures only — not certified legal or regulatory advice.',
     })
   })
 
   app.get('/api/compliance/search', (req: Request, res: Response) => {
     const q = String(req.query.q || 'intercompany')
     res.json({ query: q, results: searchInternalPolicies(store, q, 6) })
+  })
+
+  app.get('/api/regulatory/alerts', (_req: Request, res: Response) => {
+    const primaryOrg = store.organizations[0]
+    res.json({
+      treasury_hub: primaryOrg
+        ? {
+            name: primaryOrg.treasury_hub_name,
+            ibu_header_account: primaryOrg.ibu_header_account,
+            ibu_currencies: primaryOrg.ibu_currencies,
+            grctc_framework: primaryOrg.grctc_framework,
+            snrr_account_ref: primaryOrg.snrr_account_ref,
+          }
+        : null,
+      alerts: store.financialEvents
+        .filter((ev) => ev.event_type === 'snrr_sweep_deadline' || ev.priority === 'high')
+        .map((ev) => ({
+          id: ev.id,
+          event_type: ev.event_type,
+          severity: ev.severity,
+          priority: ev.priority || 'high',
+          title: ev.title,
+          description: ev.description,
+          amount_usd: ev.amount_usd,
+          event_date: ev.event_date,
+          metadata: ev.metadata || null,
+        })),
+      regulatory_guardrails: [...store.regulatoryGuardrails].sort((a, b) => a.code.localeCompare(b.code)),
+    })
   })
 
   // ---- Approvals Workflow ----
@@ -1046,6 +1416,25 @@ async function startServer() {
       res.status(400).json({ detail: 'No funding plan available to submit. Run Funding Optimization or AI Investigation first.' })
       return
     }
+    const ent = store.entities.find((e) => e.id === fp!.entity_id) || store.entities[0]
+    const fc = forecastEntityLiquidity(store, ent, 30)
+    const postMin = roundMoney(fc.min_projected_balance_usd + fp.allocated_amount_usd)
+    const compliance = evaluateFundingPlanCompliance(store, {
+      required_funding_usd: fp.required_amount_usd,
+      allocations: fp.allocations.map((a) => {
+        const src = store.fundingSources.find((s) => s.code === a.source_code)
+        return {
+          ...a,
+          currency: src?.currency || 'USD',
+          source_type: a.source_type || src?.source_type || 'intercompany',
+          max_available_usd: src?.max_available_usd || a.allocated_amount_usd,
+        }
+      }) as Array<Record<string, unknown>>,
+      entity_min_reserve_usd: ent.min_cash_reserve_usd,
+      post_funding_min_balance_usd: postMin,
+      external_borrowing_limit_usd: ent.borrowing_limit_usd,
+    })
+
     const ap: Approval = {
       id: newId('apr'),
       investigation_id: req.body?.investigation_id || fp.investigation_id,
@@ -1057,21 +1446,31 @@ async function startServer() {
       financial_rationale: `Saves USD ${formatMoney(fp.savings_usd)} vs bank-only alternative (total cost USD ${formatMoney(fp.total_cost_usd)}).`,
       estimated_cost_usd: fp.total_cost_usd,
       required_funding_usd: fp.required_amount_usd,
-      risk_assessment: 'Requires human review per POL-APR-004 (threshold USD 1.0M). No automated transfers executed.',
-      compliance_status: 'review_required',
+      risk_assessment: 'Requires human review per POL-APR-004 (threshold USD 1.0M) and GIFT City guardrails (REG-GRCTC-001, REG-FEMA-002, REG-SNRR-003). No automated transfers executed.',
+      compliance_status: compliance.overall_status,
       verification_status: fp.verification_passed ? 'verified' : 'pending',
-      required_approval_level: fp.required_amount_usd > 1_000_000 ? 'approver' : 'treasury_manager',
+      required_approval_level: fp.required_amount_usd > 1_000_000 ? 'approver' : compliance.required_approval_level,
       status: 'pending',
-      allocation_summary_json: fp.allocations.map((a) => ({
-        source_code: a.source_code,
-        source_name: a.source_name,
-        allocated_amount_usd: a.allocated_amount_usd,
-        total_cost_usd: a.total_cost_usd,
-      })),
+      allocation_summary_json: fp.allocations.map((a) => {
+        const src = store.fundingSources.find((s) => s.code === a.source_code)
+        return {
+          source_code: a.source_code,
+          source_name: a.source_name,
+          source_type: a.source_type || src?.source_type || 'intercompany',
+          allocated_amount_usd: a.allocated_amount_usd,
+          total_cost_usd: a.total_cost_usd,
+          settlement_rail: a.settlement_rail || src?.settlement_rail || 'GIFT-IFSC FCSS (ISO 20022 STP, ~6 sec settlement)',
+          settlement_rail_code: a.settlement_rail_code || src?.settlement_rail_code || 'GIFT_IFSC_FCSS',
+          settlement_speed: a.settlement_speed || src?.settlement_speed || '~6 sec (ISO 20022 STP)',
+          debit_ibu_account: a.debit_ibu_account || src?.debit_ibu_account || `GIFT-IBU-${a.source_code}-USD`,
+          credit_ibu_account: a.credit_ibu_account || src?.credit_ibu_account || 'GIFT-IBU-US-USD-0101',
+        }
+      }),
       evidence_json: {
         funding_plan_id: fp.id,
         investigation_id: fp.investigation_id,
         user_note: req.body?.comments || '',
+        policy_checks: compliance.checks,
       },
       requested_by: req.user!.email,
       reviewed_by: null,
@@ -1111,9 +1510,16 @@ async function startServer() {
         })
         return
       }
-      if (ap.required_funding_usd > 1_000_000 && user.role.toLowerCase() !== 'approver') {
+      if (action === 'approved' && ap.required_funding_usd > 1_000_000 && user.role.toLowerCase() !== 'approver') {
         res.status(403).json({
-          detail: "Funding plans above USD 1,000,000 can only be approved by the 'approver' role (administrators cannot approve).",
+          detail:
+            "Blocked by POL-APR-004: Funding plans above USD 1,000,000 require the 'approver' role (managers and administrators cannot approve).",
+        })
+        return
+      }
+      if (action === 'approved' && !hasPermission(user.role, 'approve') && !hasPermission(user.role, 'approve_low')) {
+        res.status(403).json({
+          detail: `Role '${user.role}' does not have permission to approve funding plans.`,
         })
         return
       }
@@ -1147,8 +1553,32 @@ async function startServer() {
     }
   }
 
-  app.post('/api/approvals/:id/approve', requirePermission('approve'), handleApprovalDecision('approved'))
+  function requireApproveOrLow(req: AuthedRequest, res: Response, next: NextFunction) {
+    resolveUser(req, res, () => {
+      const user = req.user!
+      if (!hasPermission(user.role, 'approve') && !hasPermission(user.role, 'approve_low')) {
+        res.status(403).json({ detail: `Role '${user.role}' does not have permission to approve funding plans.` })
+        return
+      }
+      next()
+    })
+  }
+
+  app.post('/api/approvals/:id/approve', requireApproveOrLow, handleApprovalDecision('approved'))
   app.post('/api/approvals/:id/reject', requirePermission('reject'), handleApprovalDecision('rejected'))
+
+  app.get('/api/approvals/:id/iso20022', (req: Request, res: Response) => {
+    const ap = store.approvals.find((a) => a.id === req.params.id)
+    if (!ap) {
+      res.status(404).json({ detail: 'Approval request not found.' })
+      return
+    }
+    if (ap.status !== 'approved') {
+      res.status(400).json({ detail: 'ISO 20022 pacs.008 preview is available only for APPROVED funding plans.' })
+      return
+    }
+    res.json(buildIso20022Pacs008Preview(store, ap))
+  })
 
   // ---- Audit Trail ----
   app.get('/api/audit', (req: Request, res: Response) => {
@@ -1256,8 +1686,10 @@ async function startServer() {
       status: 'ok',
       service: 'TREZORA AI API',
       base_date: BASE_DATE,
+      demo_seed: DEMO_SEED,
       database_ok: true,
       entities_loaded: store.entities.length,
+      data_sources_count: store.dataSources.length,
       llm: getLlmStatus(),
       synthetic_data_mode: true,
     })

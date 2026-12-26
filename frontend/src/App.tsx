@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from './context/AuthContext'
@@ -11,8 +11,6 @@ import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { LiquidityPage } from './pages/LiquidityPage'
 import { FundingPage } from './pages/FundingPage'
-import { FXPage } from './pages/FXPage'
-import { ScenarioLabPage } from './pages/ScenarioLabPage'
 import { IntelligencePage } from './pages/IntelligencePage'
 import { GovernancePage } from './pages/GovernancePage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -30,12 +28,11 @@ const queryClient = new QueryClient({
 const AppRoutes: React.FC = () => {
   const { isAuthenticated, loading } = useAuth()
   const navigate = useNavigate()
-  const [showLogin, setShowLogin] = useState(false)
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-canvas text-ink flex items-center justify-center">
-        <div className="text-sm text-ink-muted animate-pulse">Loading TREZORA AI…</div>
+      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center">
+        <div className="text-sm text-[var(--text-muted)] animate-pulse">Loading TREZORA…</div>
       </div>
     )
   }
@@ -46,53 +43,58 @@ const AppRoutes: React.FC = () => {
         path="/explore/guided"
         element={
           <GuidedExperiencePage
-            onExitHome={() => {
-              setShowLogin(false)
-              navigate('/')
-            }}
-            onOpenWorkspace={() => {
-              setShowLogin(true)
-              navigate('/')
-            }}
+            onExitHome={() => navigate(isAuthenticated ? '/' : '/landing')}
+            onOpenWorkspace={() => navigate(isAuthenticated ? '/' : '/login')}
+          />
+        }
+      />
+      <Route
+        path="/landing"
+        element={
+          <LandingPage
+            onEnterApp={() => navigate(isAuthenticated ? '/' : '/login')}
+            onStartGuided={() => navigate('/explore/guided')}
           />
         }
       />
       {!isAuthenticated ? (
-        <Route
-          path="*"
-          element={
-            showLogin ? (
-              <LoginPage />
-            ) : (
+        <>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="*"
+            element={
               <LandingPage
-                onEnterApp={() => setShowLogin(true)}
+                onEnterApp={() => navigate('/login')}
                 onStartGuided={() => navigate('/explore/guided')}
               />
-            )
-          }
-        />
+            }
+          />
+        </>
       ) : (
-        <Route element={<AppShell />}>
-          <Route path="/" element={<OverviewPage />} />
-          <Route path="/liquidity" element={<LiquidityPage />} />
-          <Route path="/global-treasury" element={<Navigate to="/liquidity" replace />} />
-          <Route path="/funding" element={<FundingPage />} />
-          <Route path="/fx" element={<FXPage />} />
-          <Route path="/scenarios" element={<ScenarioLabPage />} />
-          <Route path="/intelligence" element={<IntelligencePage />} />
-          <Route path="/ai" element={<Navigate to="/intelligence" replace />} />
-          <Route path="/agents" element={<Navigate to="/intelligence" replace />} />
-          <Route path="/copilot" element={<Navigate to="/intelligence" replace />} />
-          <Route path="/governance" element={<GovernancePage />} />
-          <Route path="/approvals" element={<Navigate to="/governance" replace />} />
-          <Route path="/audit" element={<Navigate to="/governance" replace />} />
-          <Route path="/compliance" element={<Navigate to="/governance" replace />} />
-          <Route path="/reports" element={<Navigate to="/governance" replace />} />
-          <Route path="/impact" element={<Navigate to="/funding" replace />} />
-          <Route path="/architecture" element={<Navigate to="/" replace />} />
-          <Route path="/data-import" element={<Navigate to="/liquidity" replace />} />
-          <Route path="/settings" element={<SettingsPage />} />
-        </Route>
+        <>
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route element={<AppShell />}>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/liquidity" element={<LiquidityPage />} />
+            <Route path="/fx" element={<Navigate to="/liquidity?tab=fx" replace />} />
+            <Route path="/global-treasury" element={<Navigate to="/liquidity" replace />} />
+            <Route path="/data-import" element={<Navigate to="/liquidity" replace />} />
+            <Route path="/funding" element={<FundingPage />} />
+            <Route path="/scenarios" element={<Navigate to="/funding?tab=scenarios" replace />} />
+            <Route path="/impact" element={<Navigate to="/funding" replace />} />
+            <Route path="/intelligence" element={<IntelligencePage />} />
+            <Route path="/ai" element={<Navigate to="/intelligence" replace />} />
+            <Route path="/agents" element={<Navigate to="/intelligence" replace />} />
+            <Route path="/copilot" element={<Navigate to="/intelligence" replace />} />
+            <Route path="/governance" element={<GovernancePage />} />
+            <Route path="/approvals" element={<Navigate to="/governance?tab=approvals" replace />} />
+            <Route path="/compliance" element={<Navigate to="/governance?tab=policies" replace />} />
+            <Route path="/audit" element={<Navigate to="/governance?tab=audit" replace />} />
+            <Route path="/reports" element={<Navigate to="/governance?tab=audit" replace />} />
+            <Route path="/architecture" element={<Navigate to="/" replace />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+        </>
       )}
     </Routes>
   )
@@ -104,7 +106,7 @@ export const App: React.FC = () => {
       <ThemeProvider>
         <AuthProvider>
           <WorkspaceProvider>
-            <BrowserRouter>
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <AppRoutes />
             </BrowserRouter>
           </WorkspaceProvider>

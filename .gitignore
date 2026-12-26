@@ -27,3 +27,4 @@ frontend/.env
 .vscode/
 .idea/
 *.log
+*.tsbuildinfo

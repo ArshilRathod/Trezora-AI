@@ -50,7 +50,7 @@ export function statusColorClass(status: string | null | undefined): string {
   if (['warning', 'watch', 'warn', 'review_required', 'pending', 'awaiting_approval', 'feasible', 'medium'].includes(s)) {
     return 'bg-amber-500/15 text-amber-300 border-amber-500/30'
   }
-  if (['critical', 'fail', 'rejected', 'failed', 'error', 'infeasible', 'high'].includes(s) || s.startsWith('infeasible')) {
+  if (['critical', 'fail', 'block', 'rejected', 'failed', 'error', 'infeasible', 'high'].includes(s) || s.startsWith('infeasible')) {
     return 'bg-rose-500/15 text-rose-300 border-rose-500/30'
   }
   return 'bg-slate-700/40 text-slate-300 border-slate-600/40'

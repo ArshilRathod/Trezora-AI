@@ -2,80 +2,131 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Crisp Institutional Light Theme (default — ideal for judges & bright screens) */
+/* Institutional Banking Light Theme (Default) */
 :root {
-  --bg-canvas: #f4f6fa;
-  --bg-surface: #ffffff;
-  --bg-surface-2: #f8fafc;
-  --bg-hover: #eef2f7;
-  --border-line: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --bg-canvas: #F3F6FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EEF2F7;
+  --bg-hover: #E2E8F0;
+  --bg-navy: #0B132B;
+  --border-subtle: #DCE3EE;
+  --border-strong: #C3CEDF;
 
-  --text-ink: #0f172a;
-  --text-muted: #475569;
+  --text-primary: #0B132B;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
 
-  --brand: #1d4ed8;
-  --brand-hover: #1e40af;
-  --brand-soft: #eff6ff;
-  --brand-ink: #1e3a8a;
+  --accent: #1D4ED8;
+  --accent-hover: #1E40AF;
+  --accent-soft: #EFF6FF;
+  --brand-ink: #1E40AF;
+
+  --state-pass: #059669;
+  --state-warn: #D97706;
+  --state-block: #DC2626;
+
+  /* Backward-compat aliases used by existing screens */
+  --bg-surface-2: var(--bg-subtle);
+  --border-line: var(--border-subtle);
+  --text-ink: var(--text-primary);
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-soft: var(--accent-soft);
 
   /* Inverted slate ramp for clean legibility on light surfaces */
-  --slate-100: #0f172a;
-  --slate-200: #1e293b;
+  --slate-100: #0B132B;
+  --slate-200: #1E293B;
   --slate-300: #334155;
   --slate-400: #475569;
-  --slate-500: #64748b;
-  --slate-600: #94a3b8;
+  --slate-500: #64748B;
+  --slate-600: #94A3B8;
 
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --shadow-card: 0 1px 3px rgba(11, 19, 43, 0.06), 0 4px 12px rgba(11, 19, 43, 0.03);
 }
 
-/* Refined Obsidian Dark Theme */
+/* Midnight Navy Dark Theme */
 .dark {
-  --bg-canvas: #090d16;
-  --bg-surface: #111827;
-  --bg-surface-2: #161f30;
-  --bg-hover: #1d283d;
-  --border-line: #233047;
-  --border-strong: #334155;
+  --bg-canvas: #0B1120;
+  --bg-surface: #111B2E;
+  --bg-subtle: #18253E;
+  --bg-hover: #1F3050;
+  --bg-navy: #13223F;
+  --border-subtle: #233352;
+  --border-strong: #334870;
 
-  --text-ink: #f8fafc;
-  --text-muted: #94a3b8;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #7C8FA9;
 
-  --brand: #3b82f6;
-  --brand-hover: #2563eb;
-  --brand-soft: rgba(59, 130, 246, 0.14);
-  --brand-ink: #93c5fd;
+  --accent: #3B82F6;
+  --accent-hover: #2563EB;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --brand-ink: #93C5FD;
 
-  --slate-100: #f1f5f9;
-  --slate-200: #e2e8f0;
-  --slate-300: #cbd5e1;
-  --slate-400: #94a3b8;
-  --slate-500: #64748b;
+  --state-pass: #10B981;
+  --state-warn: #F59E0B;
+  --state-block: #F43F5E;
+
+  /* Backward-compat aliases */
+  --bg-surface-2: var(--bg-subtle);
+  --border-line: var(--border-subtle);
+  --text-ink: var(--text-primary);
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-soft: var(--accent-soft);
+
+  --slate-100: #F8FAFC;
+  --slate-200: #E2E8F0;
+  --slate-300: #CBD5E1;
+  --slate-400: #94A3B8;
+  --slate-500: #7C8FA9;
   --slate-600: #475569;
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 2px 6px rgba(2, 6, 23, 0.35), 0 1px 0 rgba(148, 163, 184, 0.06) inset;
 }
 
 @layer base {
-  html, body {
-    background-color: var(--bg-canvas);
-    color: var(--text-ink);
+  html,
+  body {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.18s ease, color 0.18s ease;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Ensure select/input text stays readable in both themes */
-  input, select, textarea {
-    color: var(--text-ink);
+  input,
+  select,
+  textarea {
+    color: var(--text-primary);
   }
 }
 
-/* Light-mode legibility overrides for accent text shades used inside badges/tables */
+/* Required Institutional Utilities */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Light-mode legibility overrides for accent text shades inside legacy tables/badges */
 html:not(.dark) .text-emerald-300,
 html:not(.dark) .text-emerald-200 {
   color: #047857 !important;
@@ -100,7 +151,7 @@ html:not(.dark) .text-sky-200 {
   color: #0369a1 !important;
 }
 
-/* Custom scrollbars */
+/* Subtle hairlines scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -111,6 +162,98 @@ html:not(.dark) .text-sky-200 {
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 3px;
+}
+
+/* 60fps Zero-Lag Range Slider (desktop mouse + mobile touch) */
+.smooth-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+  z-index: 2;
+}
+.smooth-slider:active {
+  cursor: grabbing;
+}
+.smooth-slider:focus-visible {
+  outline: none;
+}
+.smooth-slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Transparent native tracks so the GPU-crisp filled track div renders uniformly across engines */
+.smooth-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+.smooth-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+/* Crisp circular thumb — NO transition on transform or left position during drag */
+.smooth-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: var(--slider-accent, var(--accent));
+  border: 2.5px solid var(--bg-surface);
+  box-shadow: 0 1px 4px rgba(11, 19, 43, 0.25);
+  transition: box-shadow 120ms ease;
+}
+.smooth-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--slider-accent, var(--accent));
+  border: 2.5px solid var(--bg-surface);
+  box-shadow: 0 1px 4px rgba(11, 19, 43, 0.25);
+  transition: box-shadow 120ms ease;
+}
+
+.smooth-slider:hover::-webkit-slider-thumb,
+.smooth-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px var(--slider-glow, rgba(29, 78, 216, 0.16)), 0 1px 4px rgba(11, 19, 43, 0.25);
+}
+.smooth-slider:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 6px var(--slider-glow, rgba(29, 78, 216, 0.22)), 0 2px 6px rgba(11, 19, 43, 0.28);
+}
+.smooth-slider:hover::-moz-range-thumb,
+.smooth-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 5px var(--slider-glow, rgba(29, 78, 216, 0.16)), 0 1px 4px rgba(11, 19, 43, 0.25);
+}
+.smooth-slider:active::-moz-range-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 6px var(--slider-glow, rgba(29, 78, 216, 0.22)), 0 2px 6px rgba(11, 19, 43, 0.28);
+}
+
+@media (max-width: 767px) {
+  .smooth-slider {
+    height: 40px;
+  }
+  .smooth-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -8px;
+  }
+  .smooth-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 @media print {

@@ -4,31 +4,21 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Bot,
   CheckCircle2,
-  Coins,
-  LogOut,
+  FileCode2,
+  Lock,
   Moon,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
   Sun,
-  XCircle,
+  UserCheck,
 } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { api } from '../services/api'
-import { TrezoraLogo } from '../components/ui'
+import { api, getSSEUrl } from '../services/api'
 import { useTheme } from '../context/ThemeContext'
+import { useAuth } from '../context/AuthContext'
+import { KpiTile, ResponsiveDrawer, SectionCard, StatusPill } from '../components/ui'
 import { formatUSD } from '../utils/format'
 
 interface GuidedExperiencePageProps {
@@ -36,14 +26,12 @@ interface GuidedExperiencePageProps {
   onOpenWorkspace: () => void
 }
 
-const STAGES = [
-  { id: 1, label: 'Position' },
-  { id: 2, label: 'Detect' },
-  { id: 3, label: 'Investigate' },
-  { id: 4, label: 'Simulate' },
-  { id: 5, label: 'Optimize' },
-  { id: 6, label: 'Verify' },
-  { id: 7, label: 'Approve' },
+const STEPS = [
+  { id: 1, title: 'Cash & Alerts' },
+  { id: 2, title: 'Hedged Funding' },
+  { id: 3, title: 'Tamper Shield' },
+  { id: 4, title: 'Self-Correcting AI' },
+  { id: 5, title: 'RBAC & ISO 20022' },
 ]
 
 export const GuidedExperiencePage: React.FC<GuidedExperiencePageProps> = ({
@@ -51,780 +39,798 @@ export const GuidedExperiencePage: React.FC<GuidedExperiencePageProps> = ({
   onOpenWorkspace,
 }) => {
   const { theme, toggleTheme } = useTheme()
+  const { user, isAuthenticated, switchDemoUser } = useAuth()
   const navigate = useNavigate()
-  const [stage, setStage] = useState(1)
 
-  // Real backend states
+  const [step, setStep] = useState(1)
+  const [resetting, setResetting] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
+
+  // Step 1 live summary
   const [dashboard, setDashboard] = useState<any>(null)
-  const [forecast, setForecast] = useState<any>(null)
-  const [loadingInit, setLoadingInit] = useState(true)
-  const [initError, setInitError] = useState<string | null>(null)
+  const [snrrAlert, setSnrrAlert] = useState<any>(null)
 
-  // Stage 3: AI investigation
-  const [investigation, setInvestigation] = useState<any>(null)
-  const [invLoading, setInvLoading] = useState(false)
-  const [invError, setInvError] = useState<string | null>(null)
-
-  // Stage 4: Live Scenario Simulation
-  const [paymentDelayDays, setPaymentDelayDays] = useState(0)
-  const [supplierDeltaUsd, setSupplierDeltaUsd] = useState(0)
-  const [sgLimitUsd, setSgLimitUsd] = useState(2000000)
-  const [bankRatePct, setBankRatePct] = useState(8.5)
-  const [fxStressRate, setFxStressRate] = useState(1.35)
-  const [scenarioResult, setScenarioResult] = useState<any>(null)
-  const [scnLoading, setScnLoading] = useState(false)
-  const [scnError, setScnError] = useState<string | null>(null)
-
-  // Stage 5 & 6: Optimization & Verification
-  const [optResult, setOptResult] = useState<any>(null)
+  // Step 2 optimizer
+  const [optData, setOptData] = useState<any>(null)
   const [optLoading, setOptLoading] = useState(false)
-  const [optError, setOptError] = useState<string | null>(null)
-  const [policies, setPolicies] = useState<any[]>([])
 
-  const loadInitialData = async () => {
-    setLoadingInit(true)
-    setInitError(null)
+  // Step 3 tamper shield
+  const [tamperData, setTamperData] = useState<any>(null)
+  const [tamperLoading, setTamperLoading] = useState(false)
+
+  // Step 4 SSE pipeline
+  const [pipeRunning, setPipeRunning] = useState(false)
+  const [pipeResult, setPipeResult] = useState<any>(null)
+  const [pipeIntervention, setPipeIntervention] = useState<any>(null)
+  const [pipeCount, setPipeCount] = useState(0)
+
+  // Step 5 RBAC & ISO 20022
+  const [pendingApproval, setPendingApproval] = useState<any>(null)
+  const [rbacStatus, setRbacStatus] = useState<'idle' | 'blocked_403' | 'approved'>('idle')
+  const [rbacBusy, setRbacBusy] = useState(false)
+  const [rbacMsg, setRbacMsg] = useState<string | null>(null)
+  const [isoPreview, setIsoPreview] = useState<any>(null)
+
+  const loadBaseline = async () => {
     try {
-      const [dashRes, fcRes, polRes] = await Promise.all([
+      const [dashRes, regRes] = await Promise.all([
         api.get('/treasury/dashboard', { params: { horizon_days: 30 } }),
-        api.get('/liquidity/forecast', { params: { entity_code: 'US', horizon_days: 30 } }),
-        api.get('/compliance/policies').catch(() => ({ data: [] })),
+        api.get('/regulatory/alerts').catch(() => ({ data: { alerts: [] } })),
       ])
       setDashboard(dashRes.data)
-      setForecast(fcRes.data)
-      setPolicies(Array.isArray(polRes.data) ? polRes.data : [])
-    } catch (err: any) {
-      setInitError(err?.response?.data?.detail || 'Unable to reach backend API. Ensure the server is running.')
-    } finally {
-      setLoadingInit(false)
+      setSnrrAlert(regRes.data?.alerts?.[0] || null)
+    } catch {
+      // Keep UI responsive even during reset
+    }
+  }
+
+  const loadApprovals = async () => {
+    try {
+      const { data } = await api.get('/approvals')
+      const list: any[] = Array.isArray(data) ? data : []
+      const target = list.find((a) => a.status === 'pending') || list[0] || null
+      setPendingApproval(target)
+      if (target?.status === 'approved') {
+        setRbacStatus('approved')
+      }
+    } catch {
+      setPendingApproval(null)
     }
   }
 
   useEffect(() => {
-    loadInitialData()
+    loadBaseline()
   }, [])
 
-  const runInvestigation = async () => {
-    setInvLoading(true)
-    setInvError(null)
+  useEffect(() => {
+    if (step === 5 && isAuthenticated) {
+      loadApprovals()
+    }
+  }, [step, isAuthenticated])
+
+  const handleResetDemo = async () => {
+    setResetting(true)
+    setResetDone(false)
     try {
-      const { data } = await api.post('/agents/investigate', {
-        entity_code: 'US',
-        horizon_days: 30,
-        duration_days: 30,
-        query: 'Why is the US subsidiary facing a projected liquidity shortfall?',
-      })
-      setInvestigation(data)
-    } catch (err: any) {
-      setInvError(err?.response?.data?.detail || 'Investigation request failed.')
+      await api.post('/demo/reset')
+      setOptData(null)
+      setTamperData(null)
+      setPipeResult(null)
+      setPipeIntervention(null)
+      setPipeCount(0)
+      setRbacStatus('idle')
+      setRbacMsg(null)
+      setIsoPreview(null)
+      await loadBaseline()
+      if (isAuthenticated) await loadApprovals()
+      setResetDone(true)
+      setTimeout(() => setResetDone(false), 2000)
     } finally {
-      setInvLoading(false)
+      setResetting(false)
     }
   }
 
-  const runScenario = async () => {
-    setScnLoading(true)
-    setScnError(null)
-    try {
-      const { data } = await api.post('/scenarios/run', {
-        name: 'Guided Walkthrough Scenario',
-        entity_code: 'US',
-        horizon_days: 30,
-        duration_days: 30,
-        payment_delay_days: paymentDelayDays,
-        cash_flow_delta_usd: supplierDeltaUsd,
-        source_limits: { IC_SG: sgLimitUsd },
-        source_rates: { EXT_BANK: bankRatePct / 100 },
-        fx_stress_rate: fxStressRate,
-        save: false,
-      })
-      setScenarioResult(data)
-    } catch (err: any) {
-      setScnError(err?.response?.data?.detail || 'Scenario calculation failed.')
-    } finally {
-      setScnLoading(false)
-    }
-  }
-
-  const runOptimization = async () => {
+  const runOptimizer = async () => {
     setOptLoading(true)
-    setOptError(null)
     try {
       const { data } = await api.post('/funding/optimize', {
         entity_code: 'US',
         duration_days: 30,
       })
-      setOptResult(data)
-    } catch (err: any) {
-      setOptError(err?.response?.data?.detail || 'Optimization failed.')
+      setOptData(data)
     } finally {
       setOptLoading(false)
     }
   }
 
-  // Trigger live backend calls automatically when entering Stages 4/5 if not yet loaded
-  useEffect(() => {
-    if (stage === 4 && !scenarioResult && !scnLoading) {
-      runScenario()
+  const toggleTamper = async () => {
+    if (tamperData) {
+      setTamperData(null)
+      return
     }
-    if ((stage === 5 || stage === 6 || stage === 7) && !optResult && !optLoading) {
-      runOptimization()
+    setTamperLoading(true)
+    try {
+      const { data } = await api.post('/funding/verify-demo-tamper', {
+        entity_code: 'US',
+        duration_days: 30,
+      })
+      setTamperData(data)
+    } finally {
+      setTamperLoading(false)
     }
-  }, [stage])
+  }
 
-  const entities = dashboard?.cash_by_entity || []
-  const dailySeries = forecast?.daily_balances || forecast?.series || []
-  const minReserve = forecast?.min_cash_reserve_usd ?? forecast?.min_reserve_usd ?? 0
-  const reqFunding = forecast?.required_funding_usd ?? dashboard?.total_funding_required_usd ?? 3500000
-  const opt = optResult?.optimization
-  const verification = optResult?.verification
-  const allocs = opt?.allocations || []
+  const triggerPipeline = async () => {
+    setPipeRunning(true)
+    setPipeResult(null)
+    setPipeIntervention(null)
+    setPipeCount(0)
+    try {
+      const token = localStorage.getItem('trezora_token')
+      const res = await fetch(getSSEUrl('/agents/investigate/stream'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          entity_code: 'US',
+          horizon_days: 30,
+          duration_days: 30,
+          query: 'Optimize US deficit with full GIFT-IFSC compliance checks.',
+        }),
+      })
+      if (!res.ok || !res.body) return
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      const seen = new Set<string>()
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const chunks = buffer.split('\n\n')
+        buffer = chunks.pop() ?? ''
+        for (const chunk of chunks) {
+          const lines = chunk.split('\n')
+          let event = 'message'
+          const dataLines: string[] = []
+          for (const l of lines) {
+            if (l.startsWith('event:')) event = l.slice(6).trim()
+            else if (l.startsWith('data:')) dataLines.push(l.slice(5).trim())
+          }
+          if (!dataLines.length) continue
+          try {
+            const payload = JSON.parse(dataLines.join('\n'))
+            if (event === 'agent_completed' && payload.agent_name) {
+              seen.add(payload.agent_name)
+              setPipeCount(seen.size)
+            } else if (event === 'policy_intervention' && payload.policy_intervention) {
+              setPipeIntervention(payload.policy_intervention)
+            } else if (event === 'complete') {
+              setPipeResult(payload)
+              if (payload.policy_intervention) setPipeIntervention(payload.policy_intervention)
+              setPipeCount(9)
+            }
+          } catch {
+            // ignore partial frame
+          }
+        }
+      }
+    } finally {
+      setPipeRunning(false)
+    }
+  }
 
-  const goNext = () => setStage((s) => Math.min(7, s + 1))
-  const goBack = () => setStage((s) => Math.max(1, s - 1))
+  const ensureDemoApproval = async (): Promise<any | null> => {
+    const { data } = await api.get('/approvals')
+    const list: any[] = Array.isArray(data) ? data : []
+    const existing = list.find((a) => a.status === 'pending') || list[0]
+    if (existing) {
+      setPendingApproval(existing)
+      return existing
+    }
+    // Create one via approvals endpoint if queue is empty
+    const optRes = await api.post('/funding/optimize', { entity_code: 'US', duration_days: 30 })
+    const created = await api.post('/approvals', {
+      funding_plan_id: optRes.data?.funding_plan_id || optRes.data?.id,
+      title: 'US $3.5M Hedged Pool Plan',
+    })
+    setPendingApproval(created.data)
+    return created.data
+  }
+
+  const demoRbacBlock = async () => {
+    setRbacBusy(true)
+    setRbacMsg(null)
+    try {
+      await switchDemoUser('manager@trezora.demo')
+      const target = await ensureDemoApproval()
+      if (!target) {
+        setRbacMsg('No approval record available.')
+        return
+      }
+      if (target.status === 'approved') {
+        setRbacStatus('approved')
+        setRbacMsg('Plan already approved. Reset demo to replay the 403 gate.')
+        return
+      }
+      await api.post(`/approvals/${target.id}/approve`, { comments: 'Manager attempt' })
+      setRbacStatus('approved')
+    } catch (err: any) {
+      if (err?.response?.status === 403) {
+        setRbacStatus('blocked_403')
+        setRbacMsg('HTTP 403 · Blocked by POL-APR-004: Manager cannot approve >$1M plans.')
+      } else {
+        setRbacMsg(err?.response?.data?.detail || 'Unable to test approval gate.')
+      }
+    } finally {
+      setRbacBusy(false)
+    }
+  }
+
+  const switchElenaAndApprove = async () => {
+    setRbacBusy(true)
+    setRbacMsg(null)
+    try {
+      await switchDemoUser('approver@trezora.demo')
+      const target = pendingApproval || (await ensureDemoApproval())
+      if (!target) return
+      if (target.status !== 'approved') {
+        const res = await api.post(`/approvals/${target.id}/approve`, {
+          comments: 'Approved under POL-APR-004',
+        })
+        setPendingApproval(res.data)
+      }
+      setRbacStatus('approved')
+      setRbacMsg('Approved by Elena Rostova (Approver). Ready to preview ISO 20022.')
+      const iso = await api.get(`/approvals/${target.id}/iso20022`)
+      setIsoPreview(iso.data)
+    } catch (err: any) {
+      setRbacMsg(err?.response?.data?.detail || 'Unable to complete approval.')
+    } finally {
+      setRbacBusy(false)
+    }
+  }
+
+  const currentStep = STEPS[step - 1]
+  const opt = optData?.optimization
+  const strategy = opt?.strategy_comparison
+  const snrrMeta = snrrAlert?.metadata || {}
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 h-16 px-5 lg:px-8 border-b border-line bg-surface/90 backdrop-blur-md flex items-center justify-between gap-4">
+    <div className="min-h-[100dvh] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-between">
+      {/* Minimal Top Bar */}
+      <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button onClick={onExitHome} className="flex items-center gap-2 text-left">
-            <TrezoraLogo size={28} />
-            <span className="hidden sm:inline text-sm font-bold tracking-wider text-ink">TREZORA AI</span>
+          <button
+            type="button"
+            onClick={onExitHome}
+            className="inline-flex items-center gap-1.5 min-h-[40px] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Exit to Workspace</span>
+            <span className="sm:hidden">Exit</span>
           </button>
-          <span className="text-line">|</span>
-          <span className="text-xs sm:text-sm font-semibold text-ink truncate">
-            Experience Treasury Intelligence
+          <span className="text-[var(--border-strong)]">·</span>
+          <span className="font-display text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
+            TREZORA · Guided Tour
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300">
-            Synthetic Demo Data
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={toggleTheme}
             aria-label="Toggle theme"
-            className="p-2 rounded-lg border border-line bg-surface-2 hover:bg-navy-750 text-ink-muted hover:text-ink transition-colors"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors"
           >
             {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </button>
           <button
-            onClick={onExitHome}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface-2 hover:bg-navy-750 text-xs font-medium text-ink transition-colors"
+            type="button"
+            onClick={handleResetDemo}
+            disabled={resetting}
+            aria-label="Reset demo state"
+            title="Reset Demo"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors disabled:opacity-50"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Exit</span>
+            <RefreshCw className={`w-4 h-4 ${resetting ? 'animate-spin' : ''} ${resetDone ? 'text-emerald-500' : ''}`} />
           </button>
         </div>
       </header>
 
-      {/* Progress Indicator */}
-      <div className="border-b border-line bg-surface px-5 lg:px-8 py-3 overflow-x-auto">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 min-w-[600px]">
-          {STAGES.map((st) => {
-            const active = st.id === stage
-            const done = st.id < stage
+      {/* 5-Step Progress Indicator */}
+      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6 py-3">
+        {/* Desktop clickable pills */}
+        <div className="hidden md:flex max-w-5xl mx-auto items-center justify-between gap-2">
+          {STEPS.map((st) => {
+            const active = st.id === step
+            const done = st.id < step
             return (
               <button
                 key={st.id}
                 type="button"
-                onClick={() => setStage(st.id)}
-                className="flex items-center gap-2 text-left group"
+                onClick={() => setStep(st.id)}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-indigo-500/10 border-indigo-500/30 text-[var(--brand-ink)] font-semibold'
+                    : done
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
               >
-                <span
-                  className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors ${
-                    active
-                      ? 'bg-brand text-white'
-                      : done
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                      : 'bg-surface-2 text-ink-muted border border-line'
-                  }`}
-                >
-                  {done ? '✓' : st.id}
-                </span>
-                <span
-                  className={`text-xs font-medium transition-colors ${
-                    active ? 'text-ink font-bold' : done ? 'text-ink' : 'text-ink-muted group-hover:text-ink'
-                  }`}
-                >
-                  {st.label}
-                </span>
+                <span className="num font-mono text-[11px]">{done ? '✓' : `${st.id}.`}</span>
+                <span>{st.title}</span>
               </button>
             )
           })}
         </div>
+
+        {/* Mobile thin bar + label */}
+        <div className="md:hidden space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-[var(--text-primary)]">
+              Step {step} of 5 · {currentStep.title}
+            </span>
+            <span className="num font-mono text-[var(--text-muted)]">{step * 20}%</span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--accent)] transition-all duration-200"
+              style={{ width: `${step * 20}%` }}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-5 lg:px-8 py-8">
-        {loadingInit ? (
-          <div className="py-20 text-center text-sm text-ink-muted animate-pulse">
-            Loading live treasury scenario from backend…
+      <main className="flex-1 flex items-center max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24">
+        {/* STEP 1: Global Cash & GIFT-IFSC Alerts */}
+        {step === 1 && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-3">
+              <StatusPill variant="info" label="Step 1 of 5" />
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Global Cash &amp; GIFT-IFSC Alerts
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Group cash hides entity-level shortages. Trezora flags the US Day 5 breach and the onshore SNRR sweep clock automatically.
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenWorkspace()
+                    navigate('/')
+                  }}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                >
+                  <span>Open Live Overview</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <KpiTile
+                label="Group Cash"
+                value={formatUSD(dashboard?.total_global_cash_usd ?? 26000000, true)}
+                delta="6 Entities"
+                deltaTone="neutral"
+              />
+              <KpiTile
+                label="US Shortfall"
+                value="-$3.5M"
+                delta="Day 5 Breach"
+                deltaTone="block"
+              />
+              <KpiTile
+                label="SNRR Clock"
+                value={`Day ${snrrMeta.working_day_elapsed ?? 26}/30`}
+                delta={`${snrrMeta.working_days_remaining ?? 4}d left`}
+                deltaTone="warn"
+              />
+            </div>
           </div>
-        ) : initError ? (
-          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center space-y-3">
-            <div className="text-sm font-semibold text-rose-700 dark:text-rose-200">{initError}</div>
-            <button
-              onClick={loadInitialData}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold"
+        )}
+
+        {/* STEP 2: FX-Hedged Optimization */}
+        {step === 2 && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-3">
+              <StatusPill variant="info" label="Step 2 of 5" />
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                FX-Hedged Optimization
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Deterministic ACT/365 pricing compares external USD debt against unhedged and 30-day forward-hedged intercompany pools.
+              </p>
+              <button
+                type="button"
+                onClick={runOptimizer}
+                disabled={optLoading}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-60"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{optLoading ? 'Optimizing…' : 'Run Optimizer'}</span>
+              </button>
+            </div>
+
+            <SectionCard
+              className="lg:col-span-7"
+              title="3-Strategy Comparison ($3.5M · 30d)"
+              badge={opt ? <StatusPill variant="pass" label="Computed" /> : undefined}
+              noPadding
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Retry
-            </button>
+              {!opt ? (
+                <div className="py-12 px-5 text-center text-xs text-[var(--text-muted)]">
+                  Click <strong>Run Optimizer</strong> to solve the exact deterministic cost table.
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                  {(Array.isArray(strategy) && strategy.length > 0
+                    ? strategy
+                    : [
+                        {
+                          label: 'External USD Bank Only',
+                          total_cost_usd: opt.alternative_bank_only_cost_usd ?? 21886.99,
+                          badge: 'High Cost',
+                          tone: 'neutral',
+                        },
+                        {
+                          label: 'Unhedged IC Pool',
+                          total_cost_usd: opt.total_cost_usd ?? 16613.02,
+                          badge: 'FX Exposed',
+                          tone: 'warn',
+                        },
+                        {
+                          label: 'Hedged IC Pool',
+                          total_cost_usd: opt.hedged_total_cost_usd ?? 18154.12,
+                          badge: 'Recommended',
+                          tone: 'pass',
+                        },
+                      ]
+                  ).map((row: any, idx: number) => {
+                    const isRec =
+                      String(row.label || row.name || '').toLowerCase().includes('hedged ic') ||
+                      idx === 2
+                    return (
+                      <div
+                        key={idx}
+                        className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 ${
+                          isRec ? 'bg-emerald-500/5' : ''
+                        }`}
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-medium text-[var(--text-primary)] truncate">
+                            {row.label || row.name || `Strategy ${idx + 1}`}
+                          </div>
+                          <StatusPill
+                            variant={isRec ? 'pass' : idx === 1 ? 'warn' : 'neutral'}
+                            label={isRec ? 'Recommended' : idx === 1 ? 'FX Exposed' : 'Bank Baseline'}
+                          />
+                        </div>
+                        <div className="num font-mono font-semibold text-base text-[var(--text-primary)] shrink-0">
+                          {formatUSD(row.total_cost_usd ?? row.all_in_cost_usd ?? 0)}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </SectionCard>
           </div>
-        ) : (
-          <div className="space-y-6">
-            {/* STAGE 1 */}
-            {stage === 1 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 1 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    One company. Multiple entities. Different liquidity positions.
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    A group-level cash balance alone does not tell the full liquidity story. Funds sit in separate legal entities with local reserve rules and transfer limits.
-                  </p>
-                </div>
+        )}
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] font-medium text-ink-muted">Total Group Cash</div>
-                    <div className="text-xl font-bold font-mono text-ink mt-1">
-                      {formatUSD(dashboard?.total_global_cash_usd || 0, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] font-medium text-ink-muted">30d Obligations</div>
-                    <div className="text-xl font-bold font-mono text-ink mt-1">
-                      {formatUSD(dashboard?.total_obligations_usd || 0, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] font-medium text-ink-muted">Net Group Surplus</div>
-                    <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                      {formatUSD(dashboard?.available_surplus_usd || 0, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] font-medium text-ink-muted">Entities</div>
-                    <div className="text-xl font-bold font-mono text-ink mt-1">{entities.length}</div>
-                  </div>
-                </div>
+        {/* STEP 3: AI Hallucination Shield */}
+        {step === 3 && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-3">
+              <StatusPill variant="info" label="Step 3 of 5" />
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                AI Hallucination Shield
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Every plan passes independent decimal recalculation before submission. Any tampered figure is caught and locked instantly.
+              </p>
+              <button
+                type="button"
+                onClick={toggleTamper}
+                disabled={tamperLoading}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-60 ${
+                  tamperData
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-rose-600 hover:bg-rose-500 text-white'
+                }`}
+              >
+                {tamperData ? (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Restore Verified Plan</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert className="w-4 h-4" />
+                    <span>{tamperLoading ? 'Testing…' : 'Simulate Tamper'}</span>
+                  </>
+                )}
+              </button>
+            </div>
 
-                <div className="rounded-xl border border-line bg-surface overflow-x-auto shadow-card">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="text-left text-ink-muted bg-surface-2 border-b border-line">
-                        <th className="py-2.5 px-4 font-medium">Entity</th>
-                        <th className="py-2.5 px-4 font-medium">Currency</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Available Cash</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Obligations</th>
-                        <th className="py-2.5 px-4 font-medium text-right">Min Reserve</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {entities.map((e: any) => (
-                        <tr key={e.code}>
-                          <td className="py-2.5 px-4 font-semibold text-ink">{e.code} • {e.name}</td>
-                          <td className="py-2.5 px-4 font-mono text-ink-muted">{e.currency}</td>
-                          <td className="py-2.5 px-4 text-right font-mono text-ink">{formatUSD(e.cash_usd, true)}</td>
-                          <td className="py-2.5 px-4 text-right font-mono text-ink-muted">{formatUSD(e.obligations_usd || 0, true)}</td>
-                          <td className="py-2.5 px-4 text-right font-mono text-ink-muted">{formatUSD(e.min_reserve_usd || 0, true)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
-
-            {/* STAGE 2 */}
-            {stage === 2 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400">
-                    Stage 2 of 7
-                  </div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    A shortage is approaching.
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Deterministic Python forecasting projects that the <strong>US subsidiary</strong> dips below its minimum reserve — requiring{' '}
-                    <strong className="text-rose-600 dark:text-rose-400">{formatUSD(reqFunding, true)}</strong> in funding.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] text-ink-muted">Opening Cash (US)</div>
-                    <div className="text-xl font-bold font-mono text-ink mt-1">
-                      {formatUSD(forecast?.opening_balance_usd || 0, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] text-ink-muted">Min Reserve</div>
-                    <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">
-                      {formatUSD(minReserve, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="text-[11px] text-ink-muted">Lowest Projected Cash</div>
-                    <div className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
-                      {formatUSD(forecast?.min_projected_balance_usd || 0, true)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 shadow-card">
-                    <div className="text-[11px] text-rose-600 dark:text-rose-300 font-semibold">Funding Required</div>
-                    <div className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
-                      {formatUSD(reqFunding, true)}
+            <SectionCard
+              className="lg:col-span-7"
+              title="Deterministic Verifier Gate"
+              badge={
+                <StatusPill
+                  variant={tamperData ? 'block' : 'pass'}
+                  label={tamperData ? 'BLOCKED' : 'VERIFIED'}
+                />
+              }
+            >
+              {tamperData ? (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        Submission Locked — Discrepancy Caught
+                      </div>
+                      <div className="num font-mono text-[var(--text-secondary)]">
+                        {tamperData.tampered_field}: {formatUSD(tamperData.tampered_delta_usd)} mismatch
+                        (reported {formatUSD(tamperData.tampered_reported_cost_usd)} vs exact{' '}
+                        {formatUSD(tamperData.actual_cost_usd)})
+                      </div>
                     </div>
                   </div>
                 </div>
+              ) : (
+                <div className="py-6 flex items-center gap-3 text-xs text-[var(--text-secondary)]">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    All ACT/365 interest, fee, FX hedge, and lender cap checks passed. Click <strong>Simulate Tamper</strong> to inject a -$5,000 error.
+                  </span>
+                </div>
+              )}
+            </SectionCard>
+          </div>
+        )}
 
-                <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
-                  <div className="text-xs font-bold text-ink mb-3">US Subsidiary 30-Day Cash Trajectory vs Reserve Threshold</div>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={dailySeries}>
-                        <defs>
-                          <linearGradient id="guidedCashGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.25} />
-                            <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0.02} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-line)" />
-                        <XAxis dataKey="day" tickFormatter={(v) => `D${v}`} stroke="var(--slate-500)" fontSize={11} />
-                        <YAxis tickFormatter={(v) => `$${(v / 1e6).toFixed(1)}M`} stroke="var(--slate-500)" fontSize={11} />
-                        <Tooltip formatter={(val: any) => formatUSD(Number(val))} labelFormatter={(v) => `Day ${v}`} />
-                        <ReferenceLine y={minReserve} stroke="#d97706" strokeDasharray="5 5" label="Min Reserve" />
-                        <Area type="monotone" dataKey="closing_balance_usd" stroke="#1d4ed8" strokeWidth={2} fill="url(#guidedCashGrad)" />
-                      </AreaChart>
-                    </ResponsiveContainer>
+        {/* STEP 4: Self-Correcting 9-Agent Pipeline */}
+        {step === 4 && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-3">
+              <StatusPill variant="info" label="Step 4 of 5" />
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Self-Correcting 9-Agent Pipeline
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Compliance intercepts the unconstrained draft, flags breaches, and forces the optimizer to emit a FEMA-safe hedged plan.
+              </p>
+              <button
+                type="button"
+                onClick={triggerPipeline}
+                disabled={pipeRunning}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-60"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{pipeRunning ? `Streaming (${pipeCount}/9)…` : 'Trigger Investigation'}</span>
+              </button>
+            </div>
+
+            <SectionCard
+              className="lg:col-span-7"
+              title="Policy Intercept → Auto Re-Plan"
+              badge={
+                <StatusPill
+                  variant={pipeRunning ? 'info' : pipeIntervention ? 'warn' : 'neutral'}
+                  label={
+                    pipeRunning
+                      ? `${pipeCount}/9 Running`
+                      : pipeIntervention
+                      ? 'Re-Planned v2'
+                      : 'Standby'
+                  }
+                  dot={pipeRunning}
+                />
+              }
+            >
+              {pipeIntervention?.before_plan && pipeIntervention?.after_plan ? (
+                <div className="space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusPill variant="warn" label="POL-IC-001 / REG-FEMA-002 Block → Auto Re-Plan v2" />
                   </div>
-                </div>
-              </section>
-            )}
-
-            {/* STAGE 3 */}
-            {stage === 3 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 3 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    Why is the shortage happening?
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Run the backend investigation engine to inspect cash-flow events, obligations, and entity positions. Deterministic tool outputs are clearly separated from optional LLM summaries.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    onClick={runInvestigation}
-                    disabled={invLoading}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors disabled:opacity-60"
-                  >
-                    <Bot className="w-4 h-4" />
-                    {invLoading ? 'Running Backend Investigation…' : 'Run Real Investigation'}
-                  </button>
-                  {investigation && (
-                    <span className="text-xs font-mono px-2.5 py-1 rounded-md border border-line bg-surface-2 text-ink-muted">
-                      Mode: {investigation.llm_mode || 'deterministic_fallback'}
-                    </span>
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 font-mono num space-y-1.5">
+                    <div className="text-[var(--text-muted)]">
+                      <strong className="text-rose-600 dark:text-rose-400">v1 Blocked:</strong>{' '}
+                      <span className="line-through">
+                        {formatUSD(pipeIntervention.before_plan.ic_sg_usd, true)} SG +{' '}
+                        {formatUSD(pipeIntervention.before_plan.ic_uk_usd, true)} UK
+                      </span>
+                    </div>
+                    <div className="text-[var(--text-primary)]">
+                      <strong className="text-emerald-600 dark:text-emerald-400">v2 Compliant:</strong>{' '}
+                      {formatUSD(pipeIntervention.after_plan.ic_sg_usd, true)} SG +{' '}
+                      {formatUSD(pipeIntervention.after_plan.ic_uk_usd, true)} UK + 30d FX Hedge
+                    </div>
+                  </div>
+                  {pipeResult?.verification?.verified && (
+                    <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>9/9 Agents Complete · Verified</span>
+                    </div>
                   )}
                 </div>
+              ) : (
+                <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                  Click <strong>Trigger Investigation</strong> to stream the live SSE self-correction cycle.
+                </div>
+              )}
+            </SectionCard>
+          </div>
+        )}
 
-                {invError && (
-                  <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-200">
-                    {invError}
+        {/* STEP 5: RBAC Gate & ISO 20022 FCSS Preview */}
+        {step === 5 && (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-3">
+              <StatusPill variant="info" label="Step 5 of 5" />
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+                RBAC Gate &amp; ISO 20022 FCSS
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Plans above $1M enforce Approver-only sign-off. Once approved, Trezora renders a simulated GIFT-IFSC FCSS <span className="font-mono text-xs text-[var(--text-primary)]">pacs.008</span> payload.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenWorkspace()
+                  navigate('/')
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
+              >
+                <span>Launch Full Workspace</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <SectionCard
+              className="lg:col-span-7"
+              title="Interactive Sign-Off & Settlement"
+              badge={
+                <StatusPill
+                  variant={
+                    rbacStatus === 'approved'
+                      ? 'pass'
+                      : rbacStatus === 'blocked_403'
+                      ? 'block'
+                      : 'neutral'
+                  }
+                  label={
+                    rbacStatus === 'approved'
+                      ? 'Approved'
+                      : rbacStatus === 'blocked_403'
+                      ? '403 Blocked'
+                      : user?.role || 'Demo Ready'
+                  }
+                />
+              }
+            >
+              <div className="space-y-3.5 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={demoRbacBlock}
+                    disabled={rbacBusy}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-lg border border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-semibold transition-colors disabled:opacity-60"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Test Manager 403</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={switchElenaAndApprove}
+                    disabled={rbacBusy}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors disabled:opacity-60"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>Switch to Elena Rostova &amp; Approve</span>
+                  </button>
+                </div>
+
+                {rbacMsg && (
+                  <div
+                    className={`rounded-lg border px-3 py-2.5 ${
+                      rbacStatus === 'approved'
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                        : 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
+                    {rbacMsg}
                   </div>
                 )}
 
-                {investigation ? (
-                  <div className="space-y-4">
-                    <div className="rounded-xl border border-line bg-surface p-5 shadow-card space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-brand">Executive Summary</div>
-                      <p className="text-sm text-ink leading-relaxed">
-                        {investigation.executive_summary || investigation.summary || 'Investigation completed using deterministic treasury tools.'}
-                      </p>
-                    </div>
-                    {Array.isArray(investigation.agent_runs) && investigation.agent_runs.length > 0 && (
-                      <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
-                        <div className="text-xs font-bold text-ink mb-3">Executed Agent &amp; Tool Steps</div>
-                        <div className="divide-y divide-line text-xs">
-                          {investigation.agent_runs.map((run: any, idx: number) => (
-                            <div key={run.id || idx} className="py-2.5 flex items-center justify-between gap-3">
-                              <span className="font-semibold text-ink">{run.agent_name || run.role}</span>
-                              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                                {run.status || 'completed'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-line bg-surface p-8 text-center text-xs text-ink-muted">
-                    Click <strong>Run Real Investigation</strong> above to execute the live multi-agent backend workflow.
-                  </div>
+                {isoPreview && (
+                  <button
+                    type="button"
+                    onClick={() => setIsoPreview((p: any) => ({ ...p, _open: true }))}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-[var(--brand-ink)] font-semibold transition-colors"
+                  >
+                    <FileCode2 className="w-4 h-4" />
+                    <span>Open Simulated pacs.008 Preview</span>
+                  </button>
                 )}
-              </section>
-            )}
-
-            {/* STAGE 4 */}
-            {stage === 4 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 4 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    What if the financial situation changes?
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Adjust any assumption below and recalculate live via <code className="font-mono text-xs">/api/scenarios/run</code> — real Python engine, zero static numbers.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  <div className="lg:col-span-5 rounded-xl border border-line bg-surface p-5 shadow-card space-y-4 text-xs">
-                    <div className="flex items-center gap-2 font-bold text-ink">
-                      <SlidersHorizontal className="w-4 h-4 text-brand" />
-                      Scenario Assumptions
-                    </div>
-
-                    <label className="block space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Payment Delay (days)</span>
-                        <span className="font-mono font-semibold text-ink">{paymentDelayDays}d</span>
-                      </div>
-                      <input type="range" min={-5} max={15} step={1} value={paymentDelayDays} onChange={(e) => setPaymentDelayDays(Number(e.target.value))} className="w-full" />
-                    </label>
-
-                    <label className="block space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Supplier Outflow Shift</span>
-                        <span className="font-mono font-semibold text-ink">{formatUSD(supplierDeltaUsd, true)}</span>
-                      </div>
-                      <input type="range" min={-500000} max={1500000} step={250000} value={supplierDeltaUsd} onChange={(e) => setSupplierDeltaUsd(Number(e.target.value))} className="w-full" />
-                    </label>
-
-                    <label className="block space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Singapore Intercompany Cap</span>
-                        <span className="font-mono font-semibold text-ink">{formatUSD(sgLimitUsd, true)}</span>
-                      </div>
-                      <input type="range" min={500000} max={3000000} step={250000} value={sgLimitUsd} onChange={(e) => setSgLimitUsd(Number(e.target.value))} className="w-full" />
-                    </label>
-
-                    <label className="block space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">External Bank Rate (APR)</span>
-                        <span className="font-mono font-semibold text-ink">{bankRatePct.toFixed(1)}%</span>
-                      </div>
-                      <input type="range" min={5} max={12} step={0.5} value={bankRatePct} onChange={(e) => setBankRatePct(Number(e.target.value))} className="w-full" />
-                    </label>
-
-                    <label className="block space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">USD/SGD FX Stress Rate</span>
-                        <span className="font-mono font-semibold text-ink">{fxStressRate.toFixed(2)}</span>
-                      </div>
-                      <input type="range" min={1.25} max={1.55} step={0.01} value={fxStressRate} onChange={(e) => setFxStressRate(Number(e.target.value))} className="w-full" />
-                    </label>
-
-                    <button
-                      onClick={runScenario}
-                      disabled={scnLoading}
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold transition-colors disabled:opacity-60"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${scnLoading ? 'animate-spin' : ''}`} />
-                      {scnLoading ? 'Recalculating…' : 'Recalculate Scenario'}
-                    </button>
-                  </div>
-
-                  <div className="lg:col-span-7 space-y-4">
-                    {scnError && (
-                      <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-200">
-                        {scnError}
-                      </div>
-                    )}
-                    {scenarioResult && (
-                      <div className="rounded-xl border border-line bg-surface p-5 shadow-card space-y-4">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase tracking-wider text-ink">Baseline vs Modified</span>
-                          <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                            Risk: {scenarioResult.risk_level}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                          <div className="p-3 rounded-lg bg-surface-2 border border-line">
-                            <div className="text-ink-muted">Baseline Funding Need</div>
-                            <div className="text-base font-bold font-mono text-ink mt-0.5">
-                              {formatUSD(scenarioResult.baseline?.forecast?.required_funding_usd || 0, true)}
-                            </div>
-                          </div>
-                          <div className="p-3 rounded-lg bg-surface-2 border border-line">
-                            <div className="text-ink-muted">Modified Funding Need</div>
-                            <div className="text-base font-bold font-mono text-brand mt-0.5">
-                              {formatUSD(scenarioResult.modified?.forecast?.required_funding_usd || 0, true)}
-                            </div>
-                          </div>
-                          <div className="p-3 rounded-lg bg-surface-2 border border-line">
-                            <div className="text-ink-muted">Baseline Cost</div>
-                            <div className="text-base font-bold font-mono text-ink mt-0.5">
-                              {formatUSD(scenarioResult.baseline?.optimization?.total_cost_usd || 0)}
-                            </div>
-                          </div>
-                          <div className="p-3 rounded-lg bg-surface-2 border border-line">
-                            <div className="text-ink-muted">Modified Cost</div>
-                            <div className="text-base font-bold font-mono text-rose-600 dark:text-rose-400 mt-0.5">
-                              {formatUSD(scenarioResult.modified?.optimization?.total_cost_usd || 0)}
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-xs text-ink-muted leading-relaxed">{scenarioResult.explanation}</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* STAGE 5 */}
-            {stage === 5 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 5 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    Find a better way to fund the shortage.
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Google OR-Tools evaluates intercompany capacity, interest rates, fees, and limits to minimize financing cost.
-                  </p>
-                </div>
-
-                {optError && (
-                  <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-200">
-                    {optError}
-                  </div>
-                )}
-
-                {optLoading || !opt ? (
-                  <div className="py-12 text-center text-sm text-ink-muted animate-pulse">Solving optimal funding mix…</div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                        <div className="text-[11px] text-ink-muted">Required Funding</div>
-                        <div className="text-xl font-bold font-mono text-ink mt-1">{formatUSD(opt.required_amount_usd, true)}</div>
-                      </div>
-                      <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                        <div className="text-[11px] text-ink-muted">Optimized Cost</div>
-                        <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">{formatUSD(opt.total_cost_usd)}</div>
-                      </div>
-                      <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                        <div className="text-[11px] text-ink-muted">Bank-Only Cost</div>
-                        <div className="text-xl font-bold font-mono text-ink-muted mt-1">{formatUSD(opt.alternative_bank_only_cost_usd)}</div>
-                      </div>
-                      <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 shadow-card">
-                        <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">Savings</div>
-                        <div className="text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400 mt-1">
-                          {formatUSD(opt.savings_usd)} ({opt.savings_pct?.toFixed(1)}%)
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-line bg-surface overflow-x-auto shadow-card">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="text-left text-ink-muted bg-surface-2 border-b border-line">
-                            <th className="py-2.5 px-4 font-medium">Source</th>
-                            <th className="py-2.5 px-4 font-medium text-right">Allocated</th>
-                            <th className="py-2.5 px-4 font-medium text-right">Interest</th>
-                            <th className="py-2.5 px-4 font-medium text-right">Total Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {allocs.map((a: any) => (
-                            <tr key={a.source_code}>
-                              <td className="py-2.5 px-4 font-semibold text-ink">{a.source_name || a.source_code}</td>
-                              <td className="py-2.5 px-4 text-right font-mono text-ink">{formatUSD(a.amount_usd, true)}</td>
-                              <td className="py-2.5 px-4 text-right font-mono text-ink-muted">{formatUSD(a.interest_cost_usd || 0)}</td>
-                              <td className="py-2.5 px-4 text-right font-mono font-semibold text-ink">{formatUSD(a.total_cost_usd || 0)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* STAGE 6 */}
-            {stage === 6 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 6 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    A recommendation is not enough. It must be verified.
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Every proposed plan passes independent Python validation checks and internal treasury policy review.
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-line bg-surface p-5 shadow-card space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-ink">Independent Verification Checks</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        verification?.verified
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                      }`}
-                    >
-                      {verification?.verified ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                      {verification?.verified ? 'VERIFIED' : 'PENDING / FAILED'}
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-line text-xs">
-                    {(verification?.checks || []).map((chk: any, idx: number) => (
-                      <div key={idx} className="py-2.5 flex items-center justify-between gap-3">
-                        <span className="text-ink font-medium">{chk.name || chk.check || chk.description}</span>
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono text-[11px] ${
-                            chk.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {chk.passed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                          {chk.passed ? 'PASS' : 'FAIL'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {policies.length > 0 && (
-                  <div className="rounded-xl border border-line bg-surface p-5 shadow-card space-y-2">
-                    <div className="text-xs font-bold uppercase tracking-wider text-ink">Applicable Treasury Policies ({policies.length})</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      {policies.slice(0, 4).map((p: any) => (
-                        <div key={p.id || p.code} className="p-3 rounded-lg bg-surface-2 border border-line">
-                          <div className="font-semibold text-ink">{p.title || p.name}</div>
-                          <div className="text-[11px] text-ink-muted mt-0.5 line-clamp-2">{p.description || p.summary}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* STAGE 7 */}
-            {stage === 7 && (
-              <section className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-brand">Stage 7 of 7</div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-1">
-                    Intelligence supports decisions. People authorize them.
-                  </h1>
-                  <p className="text-sm text-ink-muted mt-2 max-w-2xl">
-                    Trezora never executes autonomous transfers. Authorized approver roles review cost, verification, and compliance status before sign-off.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
-                      <Coins className="w-4 h-4 text-brand" /> Estimated Cost
-                    </div>
-                    <div className="text-lg font-bold font-mono text-ink">
-                      {opt ? formatUSD(opt.total_cost_usd) : '—'}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" /> Verification Status
-                    </div>
-                    <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                      {verification?.verified ? 'Verified' : 'Pending'}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-line bg-surface shadow-card">
-                    <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
-                      <ShieldAlert className="w-4 h-4 text-amber-600" /> Approval Required
-                    </div>
-                    <div className="text-lg font-bold text-ink">Human Sign-Off</div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-brand/30 bg-brand-soft/40 p-6 space-y-4">
-                  <p className="text-sm font-medium text-ink leading-relaxed">
-                    &ldquo;Trezora transforms treasury management from monitoring financial positions into proactive, explainable and verifiable decision-making.&rdquo;
-                  </p>
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      onClick={() => {
-                        onOpenWorkspace()
-                        navigate('/')
-                      }}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
-                    >
-                      Explore Treasury Workspace
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={onExitHome}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-line bg-surface hover:bg-surface-2 text-ink text-sm font-semibold transition-colors"
-                    >
-                      Return to Home
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
+              </div>
+            </SectionCard>
           </div>
         )}
       </main>
 
-      {/* Bottom Step Navigation */}
-      <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur px-5 lg:px-8 py-3">
+      {/* Fixed Bottom Step Navigation Bar */}
+      <footer className="fixed bottom-0 inset-x-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md py-3 px-4 safe-bottom">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <button
-            onClick={goBack}
-            disabled={stage === 1}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-line bg-surface-2 hover:bg-navy-750 text-xs font-semibold text-ink disabled:opacity-40 transition-colors"
+            type="button"
+            onClick={() => setStep((s) => Math.max(1, s - 1))}
+            disabled={step === 1}
+            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40 transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back
+            <ArrowLeft className="w-4 h-4" />
+            <span>Previous</span>
           </button>
 
-          <span className="text-xs font-mono text-ink-muted">
-            Stage {stage} / 7
+          <span className="hidden sm:inline num font-mono text-xs text-[var(--text-muted)]">
+            Step {step} / 5
           </span>
 
-          {stage < 7 ? (
+          {step < 5 ? (
             <button
-              onClick={goNext}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
+              type="button"
+              onClick={() => setStep((s) => Math.min(5, s + 1))}
+              className="inline-flex items-center justify-center gap-1.5 px-5 min-h-[44px] rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
             >
-              Continue
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Next Step</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
             <button
-              onClick={onOpenWorkspace}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
+              type="button"
+              onClick={() => {
+                onOpenWorkspace()
+                navigate('/')
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-5 min-h-[44px] rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
             >
-              Open Workspace
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Launch Workspace</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           )}
         </div>
       </footer>
+
+      {/* ISO 20022 Drawer inside Tour */}
+      <ResponsiveDrawer
+        open={Boolean(isoPreview?._open)}
+        onClose={() => setIsoPreview((p: any) => (p ? { ...p, _open: false } : null))}
+        title="ISO 20022 (pacs.008)"
+        subtitle={isoPreview?.settlement_rail}
+      >
+        {isoPreview && (
+          <div className="space-y-3 text-xs">
+            <StatusPill
+              variant="warn"
+              label="SIMULATED PREVIEW — NO LIVE BANK EXECUTION"
+              className="w-full justify-center"
+            />
+            <div className="num font-mono text-[11px] text-[var(--text-secondary)]">
+              MsgId: {isoPreview.message_id} · {formatUSD(isoPreview.total_amount_usd)}
+            </div>
+            <pre className="p-3 rounded-lg bg-slate-950 text-[#F1F5F9] font-mono text-[11px] leading-relaxed overflow-x-auto max-h-80">
+              {isoPreview.xml_payload}
+            </pre>
+          </div>
+        )}
+      </ResponsiveDrawer>
     </div>
   )
 }

@@ -14,6 +14,7 @@ interface AuthContextType {
   isAuthenticated: boolean
   loading: boolean
   login: (email: string, password: string) => Promise<void>
+  switchDemoUser: (email: string) => Promise<UserInfo>
   logout: () => void
 }
 
@@ -22,6 +23,9 @@ const AuthContext = createContext<AuthContextType>({
   isAuthenticated: false,
   loading: true,
   login: async () => {},
+  switchDemoUser: async () => {
+    throw new Error('AuthProvider not initialized')
+  },
   logout: () => {},
 })
 
@@ -52,13 +56,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user)
   }
 
+  const switchDemoUser = async (email: string) => {
+    const { data } = await api.post('/auth/demo-switch', { email: email.trim().toLowerCase() })
+    localStorage.setItem('trezora_token', data.access_token)
+    setUser(data.user)
+    return data.user as UserInfo
+  }
+
   const logout = () => {
     localStorage.removeItem('trezora_token')
     setUser(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, loading, login, switchDemoUser, logout }}>
       {children}
     </AuthContext.Provider>
   )
