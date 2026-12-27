@@ -9,20 +9,17 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
-  Moon,
   MoreHorizontal,
   RefreshCw,
   Settings,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
-  Sun,
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { InfoTooltip, ResponsiveDrawer, StatusPill, TrezoraLogo } from '../components/ui'
 import { LiveFeedDrawer } from '../components/LiveFeedDrawer'
 import { useAuth } from '../context/AuthContext'
-import { useTheme } from '../context/ThemeContext'
 import { useWorkspace } from '../context/WorkspaceContext'
 import { api } from '../services/api'
 
@@ -150,7 +147,6 @@ function getPageTitle(pathname: string): string {
 
 export const AppShell: React.FC = () => {
   const { user, logout, switchDemoUser } = useAuth()
-  const { theme, toggleTheme } = useTheme()
   const { liveFeedOpen, setLiveFeedOpen } = useWorkspace()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -452,17 +448,6 @@ export const AppShell: React.FC = () => {
               </div>
             )}
 
-            {/* Theme Toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-            >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
-
             {/* Sign Out Icon Button */}
             {user && (
               <button
@@ -518,14 +503,6 @@ export const AppShell: React.FC = () => {
               {liveFeedCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--state-pass)]" />
               )}
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-            >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
             <button
               type="button"

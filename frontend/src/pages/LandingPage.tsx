@@ -21,16 +21,13 @@ import {
   Landmark,
   Lock,
   Menu,
-  Moon,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Sun,
   UserCheck,
   XCircle,
 } from 'lucide-react'
 import { ResponsiveDrawer, StatusPill, TrezoraLogo } from '../components/ui'
-import { useTheme } from '../context/ThemeContext'
 
 interface LandingPageProps {
   onEnterApp: () => void
@@ -202,7 +199,6 @@ const Reveal: React.FC<RevealProps> = ({ children, className = '', delay = 0, y 
 )
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onStartGuided }) => {
-  const { theme, toggleTheme } = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
   const [planVersion, setPlanVersion] = useState<'v1' | 'v2'>('v1')
   const [activeStrategyId, setActiveStrategyId] = useState<'bank' | 'unhedged' | 'hedged'>('hedged')
@@ -268,14 +264,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onStartGui
 
             {/* Desktop Controls */}
             <div className="hidden md:flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors"
-              >
-                {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-              </button>
               <Link
                 to="/login"
                 className="h-9 px-3.5 inline-flex items-center justify-center rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
@@ -293,14 +281,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onStartGui
 
             {/* Mobile Controls */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-              >
-                {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-              </button>
               <Link
                 to="/login"
                 className="min-h-[44px] px-3 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"

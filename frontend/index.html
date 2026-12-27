@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -8,11 +8,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
     <script>
-      (function () {
-        var t = localStorage.getItem('trezora_theme') || 'light';
-        if (t === 'dark') document.documentElement.classList.add('dark');
-        else document.documentElement.classList.remove('dark');
-      })();
+      document.documentElement.classList.add('dark');
+      try { localStorage.setItem('trezora_theme', 'dark'); } catch (e) {}
     </script>
   </head>
   <body class="bg-canvas text-ink antialiased selection:bg-blue-500/20">

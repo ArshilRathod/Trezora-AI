@@ -1,8 +1,7 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { useTheme } from '../context/ThemeContext'
 import { StatusPill, TrezoraLogo } from '../components/ui'
 
 interface DemoPersona {
@@ -59,7 +58,6 @@ const DEMO_PERSONAS: DemoPersona[] = [
 
 export const LoginPage: React.FC = () => {
   const { login, switchDemoUser } = useAuth()
-  const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
 
   const [email, setEmail] = useState('')
@@ -124,14 +122,6 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label="Toggle theme"
-          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors shrink-0"
-        >
-          {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-        </button>
       </header>
 
       {/* Balanced 2-Column Institutional Auth Card */}

@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect } from 'react'
 
-type Theme = 'light' | 'dark'
+type Theme = 'dark'
 
 interface ThemeContextValue {
   theme: Theme
@@ -9,32 +9,23 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: 'light',
+  theme: 'dark',
   toggleTheme: () => {},
   setTheme: () => {},
 })
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = localStorage.getItem('trezora_theme')
-    return saved === 'dark' ? 'dark' : 'light'
-  })
-
   useEffect(() => {
-    const root = document.documentElement
-    if (theme === 'dark') {
-      root.classList.add('dark')
-    } else {
-      root.classList.remove('dark')
+    document.documentElement.classList.add('dark')
+    try {
+      localStorage.setItem('trezora_theme', 'dark')
+    } catch {
+      // ignore storage errors
     }
-    localStorage.setItem('trezora_theme', theme)
-  }, [theme])
-
-  const setTheme = (t: Theme) => setThemeState(t)
-  const toggleTheme = () => setThemeState((prev) => (prev === 'light' ? 'dark' : 'light'))
+  }, [])
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme: 'dark', toggleTheme: () => {}, setTheme: () => {} }}>
       {children}
     </ThemeContext.Provider>
   )

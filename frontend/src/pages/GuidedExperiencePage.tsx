@@ -8,14 +8,11 @@ import {
   Clock,
   FileCode2,
   Lock,
-  Moon,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
-  Sun,
   XCircle,
 } from 'lucide-react'
-import { useTheme } from '../context/ThemeContext'
 import { StatusPill, TrezoraLogo } from '../components/ui'
 
 interface GuidedExperiencePageProps {
@@ -37,7 +34,6 @@ export const GuidedExperiencePage: React.FC<GuidedExperiencePageProps> = ({
   onExitHome,
   onOpenWorkspace,
 }) => {
-  const { theme, toggleTheme } = useTheme()
   const [slide, setSlide] = useState(0)
   const [planView, setPlanView] = useState<'v1' | 'v2'>('v1')
 
@@ -107,14 +103,6 @@ export const GuidedExperiencePage: React.FC<GuidedExperiencePageProps> = ({
               <Clock className="w-3.5 h-3.5" />
               2 min
             </span>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors"
-            >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
           </div>
         </header>
 
