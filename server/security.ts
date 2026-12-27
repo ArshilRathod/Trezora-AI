@@ -2,10 +2,15 @@ import crypto from 'node:crypto'
 
 const PBKDF2_ITERATIONS = 100_000
 const TOKEN_TTL_SECONDS = (Number(process.env.ACCESS_TOKEN_EXPIRE_MINUTES) || 60 * 12) * 60
-const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex')
+// Deterministic fallback secret so serverless instances (e.g. Vercel cold starts)
+// validate demo JWTs consistently even when SECRET_KEY is not configured.
+const DEMO_FALLBACK_SECRET = crypto
+  .createHash('sha256')
+  .update(`trezora-demo-jwt:${process.env.DEMO_SEED || '20260401'}`)
+  .digest('hex')
 
 function getSecretKey(): string {
-  return process.env.SECRET_KEY || EPHEMERAL_SECRET
+  return process.env.SECRET_KEY || DEMO_FALLBACK_SECRET
 }
 
 export function hashPassword(password: string): string {

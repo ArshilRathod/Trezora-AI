@@ -51,8 +51,10 @@ function resolveUser(req: AuthedRequest, res: Response, next: NextFunction) {
   if (auth && auth.toLowerCase().startsWith('bearer ')) {
     const token = auth.slice(7).trim()
     const payload = decodeAccessToken(token)
-    if (payload && payload.sub) {
-      const user = store.users.find((u) => u.id === payload.sub && u.is_active)
+    if (payload && (payload.sub || payload.email)) {
+      const user = store.users.find(
+        (u) => u.is_active && (u.id === payload.sub || (Boolean(payload.email) && u.email === payload.email))
+      )
       if (user) {
         req.user = user
         return next()
