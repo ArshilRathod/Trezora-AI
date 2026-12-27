@@ -1067,7 +1067,7 @@ export const IntelligencePage: React.FC = () => {
       {/* TAB 2: Treasury Copilot */}
       {tab === 'copilot' && (
         <div className="min-h-[calc(100dvh-16rem)] sm:min-h-[calc(100dvh-12rem)] lg:min-h-[calc(100dvh-9.5rem)] flex flex-col justify-between max-w-4xl mx-auto w-full">
-          <div className={`flex-1 flex flex-col space-y-3 sm:space-y-4 pb-2 sm:pb-4 ${messages.length === 0 ? 'justify-center' : ''}`}>
+          <div className={`flex-1 flex flex-col space-y-3 sm:space-y-4 pb-4 sm:pb-6 ${messages.length === 0 ? 'justify-center' : ''}`}>
             {messages.length === 0 ? (
               <div className="py-2 sm:py-8 space-y-4 sm:space-y-6">
                 <div className="text-center space-y-1.5">
@@ -1227,7 +1227,7 @@ export const IntelligencePage: React.FC = () => {
               e.preventDefault()
               sendCopilotQuestion()
             }}
-            className="sticky bottom-20 lg:bottom-4 z-20 mt-4 flex items-center gap-2 p-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm"
+            className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-20 mt-4 flex items-center gap-2 p-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm"
           >
             <input
               type="text"

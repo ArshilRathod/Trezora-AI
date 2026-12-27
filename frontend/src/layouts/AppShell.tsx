@@ -272,7 +272,7 @@ export const AppShell: React.FC = () => {
   )
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Fixed Left Sidebar (>= 1024px) */}
       <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:w-[224px] z-30 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] no-print">
         {/* Brand Header */}
@@ -547,8 +547,9 @@ export const AppShell: React.FC = () => {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex flex-col flex-1 min-h-[calc(100dvh-3.5rem)] w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-7 py-4 sm:py-5 pb-20 lg:pb-6 min-w-0">
+        <main className="flex flex-col flex-1 min-h-[calc(100dvh-3.5rem)] w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-7 pt-4 sm:pt-5 lg:pt-6 mobile-nav-clearance min-w-0">
           <Outlet />
+          <div className="h-4 shrink-0 lg:hidden" aria-hidden="true" />
         </main>
       </div>
 

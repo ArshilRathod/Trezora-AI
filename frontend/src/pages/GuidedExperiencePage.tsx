@@ -385,7 +385,7 @@ export const GuidedExperiencePage: React.FC<GuidedExperiencePageProps> = ({
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 flex items-center max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24">
+      <main className="flex-1 flex items-center max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]">
         {/* STEP 1: Global Cash & GIFT-IFSC Alerts */}
         {step === 1 && (
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
