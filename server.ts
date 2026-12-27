@@ -104,7 +104,7 @@ function csvCell(val: unknown): string {
   return safe
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express()
   app.use(express.json({ limit: '2mb' }))
 
@@ -1345,8 +1345,9 @@ async function startServer() {
       return
     }
     res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
     res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
     res.flushHeaders()
 
     const writeEvent = (evName: string, data: Record<string, unknown>) => {
@@ -2101,6 +2102,12 @@ async function startServer() {
     })
   })
 
+  return app
+}
+
+async function startServer() {
+  const app = createApiApp()
+
   // ---- Frontend Serving ----
   const frontendDist = path.join(__dirname, 'frontend', 'dist')
   const useStatic = IS_PROD && fs.existsSync(path.join(frontendDist, 'index.html'))
@@ -2125,7 +2132,14 @@ async function startServer() {
   })
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start TREZORA AI server:', err)
-  process.exit(1)
-})
+const isDirectRun =
+  !process.env.VERCEL &&
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isDirectRun) {
+  startServer().catch((err) => {
+    console.error('Failed to start TREZORA AI server:', err)
+    process.exit(1)
+  })
+}

@@ -460,20 +460,28 @@ function mapPolicyEntry(p: Record<string, unknown>, isGuardrail: boolean): Treas
 }
 
 function loadPoliciesFromDisk(): { internal: TreasuryPolicy[]; guardrails: TreasuryPolicy[] } {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(POLICIES_PATH, 'utf8')) as
-      | Array<Record<string, unknown>>
-      | { internal_policies?: Array<Record<string, unknown>>; regulatory_guardrails?: Array<Record<string, unknown>> }
-    if (Array.isArray(parsed)) {
-      return { internal: parsed.map((p) => mapPolicyEntry(p, false)), guardrails: [] }
+  const candidates = [
+    POLICIES_PATH,
+    path.resolve(process.cwd(), 'data', 'policies', 'internal_treasury_policies.json'),
+  ]
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as
+        | Array<Record<string, unknown>>
+        | { internal_policies?: Array<Record<string, unknown>>; regulatory_guardrails?: Array<Record<string, unknown>> }
+      if (Array.isArray(parsed)) {
+        return { internal: parsed.map((p) => mapPolicyEntry(p, false)), guardrails: [] }
+      }
+      return {
+        internal: (parsed.internal_policies || []).map((p) => mapPolicyEntry(p, false)),
+        guardrails: (parsed.regulatory_guardrails || []).map((p) => mapPolicyEntry(p, true)),
+      }
+    } catch {
+      // Try next candidate path
     }
-    return {
-      internal: (parsed.internal_policies || []).map((p) => mapPolicyEntry(p, false)),
-      guardrails: (parsed.regulatory_guardrails || []).map((p) => mapPolicyEntry(p, true)),
-    }
-  } catch {
-    return { internal: [], guardrails: [] }
   }
+  return { internal: [], guardrails: [] }
 }
 
 function buildSeedStore(isReset: boolean): Store {
