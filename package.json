@@ -10,7 +10,8 @@
     "vercel-build": "npm run build && npm run build:api",
     "start": "node server.ts",
     "preview": "vite preview --config frontend/vite.config.ts",
-    "lint": "tsc -p frontend/tsconfig.app.json --noEmit"
+    "lint": "tsc -p frontend/tsconfig.app.json --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

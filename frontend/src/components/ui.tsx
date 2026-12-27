@@ -274,18 +274,18 @@ export const ExecutiveBanner: React.FC<{
   className?: string
 }> = ({ eyebrow, label, heroValue, chips = [], action, secondarySlot, className = '' }) => {
   const chipCls = {
-    pass: 'border-[#34D399]/35 bg-[#10B981]/15 text-[#A7F3D0]',
-    warn: 'border-[#FBBF24]/35 bg-[#F59E0B]/15 text-[#FDE68A]',
-    info: 'border-[#60A5FA]/35 bg-[#3B82F6]/20 text-[#BFDBFE]',
-    neutral: 'border-white/15 bg-white/10 text-white/85',
+    pass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-[#34D399]/35 dark:bg-[#10B981]/15 dark:text-[#A7F3D0]',
+    warn: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:border-[#FBBF24]/35 dark:bg-[#F59E0B]/15 dark:text-[#FDE68A]',
+    info: 'border-blue-500/25 bg-blue-500/10 text-blue-700 dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#BFDBFE]',
+    neutral: 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] dark:border-white/15 dark:bg-white/10 dark:text-white/85',
   }
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-white/10 bg-[var(--bg-navy)] px-5 py-4 sm:px-6 sm:py-5 shadow-card ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-gradient-to-br from-[var(--bg-surface)] via-[var(--bg-surface)] to-blue-50/70 dark:from-[var(--bg-navy)] dark:via-[var(--bg-navy)] dark:to-[var(--bg-navy)] dark:border-white/10 px-5 py-4 sm:px-6 sm:py-5 shadow-card ${className}`}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-blue-500/20 blur-3xl"
+        className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-blue-500/10 dark:bg-blue-500/20 blur-3xl"
       />
       <div
         aria-hidden="true"
@@ -293,12 +293,12 @@ export const ExecutiveBanner: React.FC<{
       />
       <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-2 min-w-0">
-          <div className="text-[11px] font-mono font-medium uppercase tracking-wider text-[#93C5FD]">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--accent)] dark:text-[#93C5FD]">
             {eyebrow}
           </div>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-xs sm:text-sm font-medium text-white/75">{label}</span>
-            <span className="num font-mono font-bold text-2xl sm:text-[32px] tracking-tight text-white leading-none">
+            <span className="text-xs sm:text-sm font-medium text-[var(--text-secondary)] dark:text-white/75">{label}</span>
+            <span className="num font-mono font-bold text-2xl sm:text-[32px] tracking-tight text-[var(--text-primary)] dark:text-white leading-none">
               {heroValue}
             </span>
           </div>

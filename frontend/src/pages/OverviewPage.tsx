@@ -130,7 +130,7 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Row 1: Executive Midnight Navy Hero Banner */}
+      {/* Row 1: Executive Hero Banner */}
       <ExecutiveBanner
         eyebrow="Aurelia Treasury IFSC · GIFT City GRCTC"
         label="Global Liquidity"
@@ -143,7 +143,7 @@ export const OverviewPage: React.FC = () => {
         action={
           <button
             type="button"
-            onClick={() => navigate('/funding')}
+            onClick={() => navigate('/treasury?tab=funding')}
             className="min-h-[44px] px-5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-sm whitespace-nowrap"
           >
             <span>Optimize US Gap</span>

@@ -4,7 +4,6 @@ import {
   Activity,
   Check,
   ChevronDown,
-  Compass,
   Cpu,
   Droplets,
   LayoutDashboard,
@@ -14,6 +13,7 @@ import {
   MoreHorizontal,
   RefreshCw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -48,38 +48,46 @@ const PRIMARY_NAV: NavItem[] = [
     matchPaths: ['/'],
   },
   {
-    to: '/liquidity',
-    label: 'Liquidity & FX',
-    mobileLabel: 'Liquidity',
-    pageTitle: 'Liquidity & FX',
+    to: '/treasury',
+    label: 'Treasury Management',
+    mobileLabel: 'Treasury',
+    pageTitle: 'Treasury Management',
     icon: Droplets,
     badgeKey: 'risk',
-    matchPaths: ['/liquidity', '/fx', '/global-treasury', '/data-import'],
+    matchPaths: ['/treasury', '/liquidity', '/entities', '/funding', '/global-treasury', '/data-import', '/impact'],
   },
   {
-    to: '/funding',
-    label: 'Funding & Scenarios',
-    mobileLabel: 'Funding',
-    pageTitle: 'Funding & Scenarios',
+    to: '/risk',
+    label: 'Risk & FX Intelligence',
+    mobileLabel: 'Risk & FX',
+    pageTitle: 'Risk & FX Intelligence',
+    icon: ShieldAlert,
+    matchPaths: ['/risk', '/fx'],
+  },
+  {
+    to: '/scenarios',
+    label: 'Scenario Analysis',
+    mobileLabel: 'Scenarios',
+    pageTitle: 'Scenario Analysis',
     icon: SlidersHorizontal,
-    matchPaths: ['/funding', '/scenarios', '/impact'],
+    matchPaths: ['/scenarios'],
   },
   {
     to: '/intelligence',
-    label: 'AI War Room',
-    mobileLabel: 'AI Room',
-    pageTitle: 'AI War Room',
+    label: 'AI Intelligence',
+    mobileLabel: 'AI Intel',
+    pageTitle: 'AI Intelligence',
     icon: Cpu,
     matchPaths: ['/intelligence', '/ai', '/agents', '/copilot'],
   },
   {
-    to: '/governance',
-    label: 'Governance',
-    mobileLabel: 'Govern',
-    pageTitle: 'Governance',
+    to: '/decisions',
+    label: 'Decisions & Activity',
+    mobileLabel: 'Decisions',
+    pageTitle: 'Decisions & Activity',
     icon: ShieldCheck,
     badgeKey: 'approvals',
-    matchPaths: ['/governance', '/approvals', '/audit', '/compliance', '/reports'],
+    matchPaths: ['/decisions', '/governance', '/approvals', '/audit', '/compliance', '/reports'],
   },
 ]
 
@@ -274,7 +282,7 @@ export const AppShell: React.FC = () => {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Fixed Left Sidebar (>= 1024px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:w-[224px] z-30 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:w-[244px] z-30 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] no-print">
         {/* Brand Header */}
         <div className="h-14 px-4 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
           <button
@@ -341,13 +349,22 @@ export const AppShell: React.FC = () => {
 
         {/* Bottom Utility Footer */}
         <div className="px-3 py-3 border-t border-[var(--border-subtle)] space-y-1 shrink-0">
-          <NavLink
-            to="/explore/guided"
-            className="flex items-center gap-2.5 px-3 h-8 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+          <button
+            type="button"
+            onClick={() => setLiveFeedOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-3 h-8 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+            title="Open ISO 20022 camt.054 simulation feed"
           >
-            <Compass className="w-3.5 h-3.5 shrink-0" />
-            <span>Guided Tour</span>
-          </NavLink>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Activity className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Bank Feed Sim</span>
+            </span>
+            {liveFeedCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[var(--accent)] text-white font-mono text-[10px] leading-none num">
+                {liveFeedCount}
+              </span>
+            )}
+          </button>
           <NavLink
             to="/settings"
             className={({ isActive }) =>
@@ -380,7 +397,7 @@ export const AppShell: React.FC = () => {
       </aside>
 
       {/* Content Column */}
-      <div className="flex-1 min-w-0 lg:pl-[224px] flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 lg:pl-[244px] flex flex-col min-h-screen">
         {/* Desktop Sticky Top Header Bar (>= 1024px) */}
         <header className="hidden lg:flex h-14 px-6 sticky top-0 z-20 items-center justify-between gap-4 bg-[var(--bg-surface)]/90 backdrop-blur-md border-b border-[var(--border-subtle)] no-print">
           <h1 className="font-display text-base font-semibold tracking-tight text-[var(--text-primary)] truncate">
@@ -388,31 +405,6 @@ export const AppShell: React.FC = () => {
           </h1>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLiveFeedOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50 text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
-              title="Open Live ISO 20022 camt.054 Bank Feed"
-            >
-              <span className="relative flex h-2 w-2">
-                {liveFeedCount > 0 && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--state-pass)] opacity-75" />
-                )}
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    liveFeedCount > 0 ? 'bg-[var(--state-pass)]' : 'bg-[var(--accent)]'
-                  }`}
-                />
-              </span>
-              <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>Live Feed</span>
-              {liveFeedCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[var(--accent)] text-white font-mono text-[10px] leading-none num">
-                  {liveFeedCount}
-                </span>
-              )}
-            </button>
-
             <div className="inline-flex items-center gap-0.5">
               <StatusPill variant="warn" label="Synthetic Demo" dot size="md" />
               <InfoTooltip content={SYNTHETIC_TOOLTIP} />
@@ -559,7 +551,7 @@ export const AppShell: React.FC = () => {
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] safe-bottom no-print"
       >
         <div className="grid grid-cols-5 h-16">
-          {PRIMARY_NAV.map((item) => {
+          {PRIMARY_NAV.filter((item) => item.to !== '/scenarios').map((item) => {
             const Icon = item.icon
             const active = isNavActive(item, location.pathname)
             return (
@@ -625,12 +617,12 @@ export const AppShell: React.FC = () => {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false)
-              navigate('/explore/guided')
+              navigate('/scenarios')
             }}
             className="w-full min-h-[48px] flex items-center gap-3 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-sm font-medium text-[var(--text-primary)] transition-colors"
           >
-            <Compass className="w-4 h-4 text-[var(--accent)] shrink-0" />
-            <span>Guided Tour</span>
+            <SlidersHorizontal className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span>Scenario Analysis</span>
           </button>
 
           <button

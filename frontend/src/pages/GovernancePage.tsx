@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Clock, Download, Globe2, Lock, Power, Search, ShieldCheck } from 'lucide-react'
+import { ChevronDown, ChevronRight, Clock, Download, Globe2, Lock, Search, ShieldCheck } from 'lucide-react'
 import { ApprovalsPage } from './ApprovalsPage'
 import { AuditTrailPage } from './AuditTrailPage'
+import { ReportsPage } from './ReportsPage'
 import { useAuth } from '../context/AuthContext'
 import { api, getSSEUrl } from '../services/api'
 import { formatUSD } from '../utils/format'
@@ -17,7 +18,7 @@ import {
   StatusPill,
 } from '../components/ui'
 
-type GovernanceTab = 'approvals' | 'policies' | 'audit'
+type GovernanceTab = 'approvals' | 'policies' | 'audit' | 'reports'
 type PolicyFilter = 'all' | 'gift' | 'internal'
 
 const EXPORT_OPTIONS = [
@@ -28,7 +29,7 @@ const EXPORT_OPTIONS = [
 ]
 
 const normalizeTab = (raw: string | null, fallback: GovernanceTab): GovernanceTab => {
-  if (raw === 'policies' || raw === 'audit' || raw === 'approvals') return raw
+  if (raw === 'policies' || raw === 'audit' || raw === 'approvals' || raw === 'reports') return raw
   return fallback
 }
 
@@ -57,34 +58,7 @@ export const GovernancePage: React.FC<{ initialTab?: GovernanceTab }> = ({
   initialTab = 'approvals',
 }) => {
   const { user } = useAuth()
-  const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [killSwitchMsg, setKillSwitchMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
-  const mrmQ = useQuery({
-    queryKey: ['governance-mrm'],
-    queryFn: async () => (await api.get('/governance/mrm')).data,
-  })
-  const killSwitchMut = useMutation({
-    mutationFn: async (active: boolean) =>
-      (await api.post('/governance/kill-switch', { active })).data,
-    onSuccess: (data) => {
-      setKillSwitchMsg({
-        type: 'ok',
-        text: data.ai_kill_switch_active
-          ? 'AI Kill Switch activated. Agent runs return 423 Locked; deterministic math remains online.'
-          : 'AI Kill Switch cleared. Multi-agent pipeline resumed.',
-      })
-      qc.invalidateQueries({ queryKey: ['governance-mrm'] })
-      qc.invalidateQueries({ queryKey: ['dashboard'] })
-      qc.invalidateQueries({ queryKey: ['audit'] })
-    },
-    onError: (err: any) => {
-      setKillSwitchMsg({
-        type: 'err',
-        text: err?.response?.data?.detail || 'RBAC denied: unable to toggle Kill Switch.',
-      })
-    },
-  })
   const tab = normalizeTab(searchParams.get('tab'), initialTab)
 
   const [exportOpen, setExportOpen] = useState(false)
@@ -205,8 +179,9 @@ export const GovernancePage: React.FC<{ initialTab?: GovernanceTab }> = ({
       <SegmentedTabs
         tabs={[
           { id: 'approvals', label: 'Approvals', badge: pendingCount > 0 ? pendingCount : undefined },
-          { id: 'policies', label: 'Policies & GIFT-IFSC' },
+          { id: 'policies', label: 'Policy Guardrails' },
           { id: 'audit', label: 'Audit Trail' },
+          { id: 'reports', label: 'Reports & Export' },
         ]}
         activeTab={tab}
         onChange={setTab}
@@ -349,6 +324,7 @@ export const GovernancePage: React.FC<{ initialTab?: GovernanceTab }> = ({
       )}
 
       {tab === 'audit' && <AuditTrailPage />}
+      {tab === 'reports' && <ReportsPage />}
 
       {tab === 'policies' &&
         (policiesQ.isLoading ? (
@@ -461,92 +437,6 @@ export const GovernancePage: React.FC<{ initialTab?: GovernanceTab }> = ({
                     </div>
                   </div>
                 </div>
-              )
-            })()}
-
-            {/* RBI FREE-AI & 2026 Model Risk Governance Card */}
-            {(() => {
-              const mrm = mrmQ.data
-              const isPaused = Boolean(mrm?.ai_kill_switch_active)
-              const blocksCount = Number(mrm?.guardrail_blocks_count || 0)
-              const models: any[] = mrm?.model_inventory || []
-              return (
-                <SectionCard
-                  title="RBI FREE-AI & 2026 Model Risk Governance"
-                  badge={
-                    <span className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-mono text-[var(--text-secondary)] num">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      <span>Guard Blocks:</span>
-                      <strong className="text-[var(--text-primary)]">{blocksCount}</strong>
-                    </span>
-                  }
-                  action={
-                    <button
-                      type="button"
-                      disabled={killSwitchMut.isPending}
-                      onClick={() => killSwitchMut.mutate(!isPaused)}
-                      className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
-                        isPaused
-                          ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white'
-                          : 'bg-rose-600 hover:bg-rose-700 border-rose-600 text-white'
-                      }`}
-                    >
-                      <Power className="w-3.5 h-3.5" />
-                      <span>{isPaused ? 'Resume AI Agents' : 'Pause AI (Kill Switch)'}</span>
-                    </button>
-                  }
-                  noPadding
-                >
-                  {killSwitchMsg && (
-                    <div
-                      className={`mx-4 mt-3 px-3 py-2 rounded-lg border text-xs ${
-                        killSwitchMsg.type === 'ok'
-                          ? isPaused
-                            ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                      }`}
-                    >
-                      {killSwitchMsg.text}
-                    </div>
-                  )}
-                  <div className="mt-2">
-                    <DataTableWrapper>
-                      <table className="w-full text-[12px]">
-                        <thead>
-                          <tr className="text-left text-[11px] uppercase tracking-wider text-[var(--text-muted)] border-y border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
-                            <th className="py-2 px-4 font-medium">Model / Engine</th>
-                            <th className="py-2 px-3 font-medium">Tier</th>
-                            <th className="py-2 px-3 font-medium">Runtime / Provider</th>
-                            <th className="py-2 px-3 font-medium">Controls</th>
-                            <th className="py-2 px-4 font-medium text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-subtle)]">
-                          {models.map((m) => (
-                            <tr key={m.id} className="hover:bg-[var(--bg-subtle)]/60">
-                              <td className="py-2.5 px-4">
-                                <div className="font-semibold text-[var(--text-primary)]">{m.name}</div>
-                                <div className="text-[10px] font-mono text-[var(--text-muted)]">{m.id}</div>
-                              </td>
-                              <td className="py-2.5 px-3 text-[var(--text-secondary)] whitespace-nowrap">{m.tier}</td>
-                              <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--text-secondary)]">{m.provider}</td>
-                              <td className="py-2.5 px-3 text-[11px] text-[var(--text-muted)]">{m.controls}</td>
-                              <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                                <StatusPill
-                                  variant={m.validation_status === 'PASS' ? 'pass' : 'block'}
-                                  label={m.validation_status}
-                                  dot
-                                  size="sm"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </DataTableWrapper>
-                  </div>
-                </SectionCard>
               )
             })()}
 

@@ -9,8 +9,9 @@ import { LandingPage } from './pages/LandingPage'
 import { GuidedExperiencePage } from './pages/GuidedExperiencePage'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
-import { LiquidityPage } from './pages/LiquidityPage'
-import { FundingPage } from './pages/FundingPage'
+import { TreasuryWorkspacePage } from './pages/TreasuryWorkspacePage'
+import { RiskWorkspacePage } from './pages/RiskWorkspacePage'
+import { ScenarioLabPage } from './pages/ScenarioLabPage'
 import { IntelligencePage } from './pages/IntelligencePage'
 import { GovernancePage } from './pages/GovernancePage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -74,25 +75,32 @@ const AppRoutes: React.FC = () => {
         <>
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route element={<AppShell />}>
+            {/* Canonical 6-item Competition Prototype Hierarchy */}
             <Route path="/" element={<OverviewPage />} />
-            <Route path="/liquidity" element={<LiquidityPage />} />
-            <Route path="/fx" element={<Navigate to="/liquidity?tab=fx" replace />} />
-            <Route path="/global-treasury" element={<Navigate to="/liquidity" replace />} />
-            <Route path="/data-import" element={<Navigate to="/liquidity" replace />} />
-            <Route path="/funding" element={<FundingPage />} />
-            <Route path="/scenarios" element={<Navigate to="/funding?tab=scenarios" replace />} />
-            <Route path="/impact" element={<Navigate to="/funding" replace />} />
+            <Route path="/treasury" element={<TreasuryWorkspacePage />} />
+            <Route path="/risk" element={<RiskWorkspacePage />} />
+            <Route path="/scenarios" element={<ScenarioLabPage />} />
             <Route path="/intelligence" element={<IntelligencePage />} />
+            <Route path="/decisions" element={<GovernancePage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+
+            {/* Backwards-compatible redirects (no duplicate UI) */}
+            <Route path="/liquidity" element={<Navigate to="/treasury?tab=liquidity" replace />} />
+            <Route path="/entities" element={<Navigate to="/treasury?tab=entities" replace />} />
+            <Route path="/funding" element={<Navigate to="/treasury?tab=funding" replace />} />
+            <Route path="/fx" element={<Navigate to="/risk" replace />} />
+            <Route path="/global-treasury" element={<Navigate to="/treasury?tab=entities" replace />} />
+            <Route path="/data-import" element={<Navigate to="/treasury" replace />} />
+            <Route path="/impact" element={<Navigate to="/treasury?tab=funding" replace />} />
             <Route path="/ai" element={<Navigate to="/intelligence" replace />} />
             <Route path="/agents" element={<Navigate to="/intelligence" replace />} />
             <Route path="/copilot" element={<Navigate to="/intelligence" replace />} />
-            <Route path="/governance" element={<GovernancePage />} />
-            <Route path="/approvals" element={<Navigate to="/governance?tab=approvals" replace />} />
-            <Route path="/compliance" element={<Navigate to="/governance?tab=policies" replace />} />
-            <Route path="/audit" element={<Navigate to="/governance?tab=audit" replace />} />
-            <Route path="/reports" element={<Navigate to="/governance?tab=audit" replace />} />
+            <Route path="/governance" element={<Navigate to="/decisions" replace />} />
+            <Route path="/approvals" element={<Navigate to="/decisions?tab=approvals" replace />} />
+            <Route path="/compliance" element={<Navigate to="/decisions?tab=policies" replace />} />
+            <Route path="/audit" element={<Navigate to="/decisions?tab=audit" replace />} />
+            <Route path="/reports" element={<Navigate to="/decisions?tab=reports" replace />} />
             <Route path="/architecture" element={<Navigate to="/" replace />} />
-            <Route path="/settings" element={<SettingsPage />} />
           </Route>
         </>
       )}

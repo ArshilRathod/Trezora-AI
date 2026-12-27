@@ -37,12 +37,20 @@ import {
   StatusPill,
 } from '../components/ui'
 import { formatUSD } from '../utils/format'
+import { DebtPortfolioView } from '../components/DebtPortfolioView'
 import { ScenarioLabPage } from './ScenarioLabPage'
 
-export const FundingPage: React.FC = () => {
+export const FundingPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = searchParams.get('tab') === 'scenarios' ? 'scenarios' : 'optimizer'
+  const rawTab = searchParams.get('tab')
+  const activeTab = embedded
+    ? 'optimizer'
+    : rawTab === 'scenarios'
+      ? 'scenarios'
+      : rawTab === 'debt'
+        ? 'debt'
+        : 'optimizer'
   const qc = useQueryClient()
 
   const [entityCode, setEntityCode] = useState('US')
@@ -67,19 +75,6 @@ export const FundingPage: React.FC = () => {
   const entitiesQ = useQuery({
     queryKey: ['entities'],
     queryFn: async () => (await api.get('/entities')).data,
-  })
-  const idleSweepQ = useQuery({
-    queryKey: ['idle-sweep'],
-    queryFn: async () => (await api.get('/funding/idle-sweep')).data,
-  })
-  const toggleSweepMut = useMutation({
-    mutationFn: async (enabled: boolean) =>
-      (await api.post('/funding/idle-sweep/toggle', { enabled })).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['idle-sweep'] })
-      qc.invalidateQueries({ queryKey: ['dashboard'] })
-      qc.invalidateQueries({ queryKey: ['audit'] })
-    },
   })
 
   useEffect(() => {
@@ -109,7 +104,6 @@ export const FundingPage: React.FC = () => {
       setTamperResult(null)
       qc.invalidateQueries({ queryKey: ['funding-plans'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
-      qc.invalidateQueries({ queryKey: ['idle-sweep'] })
     },
   })
 
@@ -202,16 +196,26 @@ export const FundingPage: React.FC = () => {
     setEditActive(s.is_active !== false)
   }
 
-  const tabBar = (
+  const tabBar = embedded ? null : (
     <SegmentedTabs
       tabs={[
         { id: 'optimizer', label: 'Funding Optimizer' },
+        { id: 'debt', label: 'Debt & Maturity' },
         { id: 'scenarios', label: 'Scenario Lab' },
       ]}
       activeTab={activeTab}
       onChange={setTab}
     />
   )
+
+  if (activeTab === 'debt') {
+    return (
+      <div className="space-y-4 sm:space-y-5">
+        {tabBar}
+        <DebtPortfolioView />
+      </div>
+    )
+  }
 
   if (activeTab === 'scenarios') {
     return (
@@ -569,12 +573,12 @@ export const FundingPage: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={costAnatomyData} margin={{ top: 10, right: 12, left: -4, bottom: 4 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.12} />
-                  <XAxis dataKey="name" tickLine={false} axisLine={false} stroke="#64748B" fontSize={11} />
+                  <XAxis dataKey="name" tickLine={false} axisLine={false} stroke="var(--text-muted)" fontSize={11} />
                   <YAxis
                     tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`}
                     tickLine={false}
                     axisLine={false}
-                    stroke="#64748B"
+                    stroke="var(--text-muted)"
                     fontSize={11}
                     width={46}
                   />
@@ -743,134 +747,6 @@ export const FundingPage: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* 3b. Deterministic Idle Cash Yield Sweeper (GIFT-IFSC IBU) */}
-      {(() => {
-        const sweep = result?.idle_cash_sweep || idleSweepQ.data
-        if (!sweep) return null
-        const enabled = Boolean(sweep.enabled)
-        const rows: any[] = sweep.entities || []
-        return (
-          <SectionCard
-            title="Idle Cash Yield Sweeper (GIFT-IFSC IBU)"
-            badge={
-              <div className="inline-flex items-center gap-1">
-                <StatusPill variant={enabled ? 'pass' : 'neutral'} label={enabled ? 'Auto-Sweep ON' : 'Paused'} dot size="sm" />
-                <InfoTooltip content={sweep.methodology || 'ACT/365 ROUND_HALF_UP non-double-counted surplus sweep.'} />
-              </div>
-            }
-            action={
-              <button
-                type="button"
-                disabled={toggleSweepMut.isPending}
-                onClick={() => toggleSweepMut.mutate(!enabled)}
-                className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
-                  enabled
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)]'
-                }`}
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>{enabled ? 'Auto-Sweep: ON' : 'Auto-Sweep: OFF'}</span>
-              </button>
-            }
-            noPadding
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40">
-              <div className="px-4 py-3">
-                <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">Deployable Idle Cash</div>
-                <div className="num font-mono text-lg font-bold text-[var(--text-primary)] mt-0.5">
-                  {formatUSD(sweep.total_deployable_usd, true)}
-                </div>
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] num">
-                  {formatUSD(sweep.core_term_deployable_usd, true)} Term · {formatUSD(sweep.overnight_mmf_deployable_usd, true)} MMF
-                </div>
-              </div>
-              <div className="px-4 py-3">
-                <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">30d Yield (ACT/365)</div>
-                <div className={`num font-mono text-lg font-bold mt-0.5 ${enabled ? 'text-[var(--state-pass)]' : 'text-[var(--text-muted)]'}`}>
-                  +{formatUSD(sweep.projected_yield_30d_usd)}
-                </div>
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] num">
-                  {sweep.weighted_avg_yield_pct?.toFixed(2)}% wtd avg APR
-                </div>
-              </div>
-              <div className="px-4 py-3">
-                <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">Net 30d Treasury Value</div>
-                <div className="num font-mono text-lg font-bold text-[var(--state-pass)] mt-0.5">
-                  +{formatUSD(sweep.net_treasury_value_30d_usd)}
-                </div>
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] num">
-                  {formatUSD(sweep.hedged_borrowing_savings_usd)} borrow + {formatUSD(sweep.projected_yield_30d_usd)} yield
-                </div>
-              </div>
-            </div>
-
-            <DataTableWrapper>
-              <table className="w-full text-[12px]">
-                <thead>
-                  <tr className="text-left text-[11px] uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60">
-                    <th className="py-2 px-4 font-medium">Entity</th>
-                    <th className="py-2 px-3 font-medium text-right">Cash</th>
-                    <th className="py-2 px-3 font-medium text-right">Active IC Loan</th>
-                    <th className="py-2 px-3 font-medium text-right">Core 30d Term</th>
-                    <th className="py-2 px-3 font-medium text-right">Overnight MMF</th>
-                    <th className="py-2 px-3 font-medium text-right">30d Yield</th>
-                    <th className="py-2 px-4 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {rows
-                    .filter((r) => ['SG', 'UK', 'EU', 'IN'].includes(r.entity_code))
-                    .map((r) => (
-                      <tr key={r.entity_code} className="hover:bg-[var(--bg-subtle)]/50">
-                        <td className="py-2.5 px-4">
-                          <div className="font-mono font-semibold text-[var(--text-primary)]">{r.entity_code}</div>
-                          <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[200px]">{r.reason}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono num text-[var(--text-secondary)]">
-                          {formatUSD(r.cash_usd, true)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono num text-[var(--text-secondary)]">
-                          {r.active_ic_lending_usd > 0 ? formatUSD(r.active_ic_lending_usd, true) : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono num text-[var(--text-primary)]">
-                          {r.core_term_deployable_usd > 0 ? formatUSD(r.core_term_deployable_usd, true) : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono num text-[var(--text-primary)]">
-                          {r.overnight_mmf_float_usd > 0 ? formatUSD(r.overnight_mmf_float_usd, true) : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono num font-semibold text-[var(--state-pass)]">
-                          {r.projected_yield_30d_usd > 0 && enabled ? `+${formatUSD(r.projected_yield_30d_usd)}` : '$0.00'}
-                        </td>
-                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                          <StatusPill
-                            variant={
-                              r.status === 'SWEPT'
-                                ? enabled ? 'pass' : 'neutral'
-                                : r.status === 'BLOCKED'
-                                  ? 'block'
-                                  : 'neutral'
-                            }
-                            label={
-                              r.status === 'SWEPT'
-                                ? enabled ? 'SWEPT' : 'PAUSED'
-                                : r.status === 'BLOCKED'
-                                  ? 'REG-FEMA-002'
-                                  : 'EXCLUDED'
-                            }
-                            size="sm"
-                            dot={r.status === 'SWEPT' && enabled}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </DataTableWrapper>
-          </SectionCard>
-        )
-      })()}
 
       {/* 4. Funding Sources & Allocation Matrix */}
       <SectionCard

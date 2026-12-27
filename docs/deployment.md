@@ -1,60 +1,70 @@
-# Zero-Software-Budget Deployment Guide
+# Deployment Guide
 
-Target architecture for the hackathon demo on MacBook Air M4 (16GB RAM):
+TREZORA AI runs as a **single-process Node.js 22+ / Express 4 / React 18 + Vite 6** application with no external database required for the demo.
 
 ```
-Public Hackathon Judges
-        │
-   Vercel Frontend (Free Tier)
-        │  HTTPS
- Cloudflare Quick Tunnel
-        │
-   MacBook Air M4 (caffeinate -dimsu)
-   ├── FastAPI Backend (127.0.0.1:8000)
-   ├── Ollama Local LLM (127.0.0.1:11434 — NEVER EXPOSED)
-   └── Deterministic Financial Engine + OR-Tools
-        │
-   Neon PostgreSQL (Free Tier) or local SQLite fallback
+Browser / Judges
+       │  HTTPS
+Single Node.js Process (PORT=3000)
+├── Express 4 REST + SSE API (/api/*)
+├── Compiled React/Vite Frontend (dist/)
+├── Deterministic Financial & Compliance Engine (server/engines.ts, server/money.ts)
+├── In-Memory Seeded Store (server/store.ts)
+└── Optional Gemini Narrative Layer (server/llm.ts — offline-safe fallback)
 ```
 
-## 1. Optional Local Ollama Setup (Qwen3.5 4B / 2B Fallback)
+---
+
+## 1. Local Development
 
 ```bash
-brew install ollama
-ollama serve &
-ollama pull qwen3.5:4b
-# Fallback if memory/latency constrained:
-# ollama pull qwen3.5:2b
+npm install
+npm run dev
 ```
 
-Note: TREZORA AI operates cleanly in `deterministic_fallback` mode if Ollama is stopped or unavailable.
+- Serves both the frontend (via Vite middleware) and `/api/*` on `http://localhost:3000`.
+- Type-check the frontend with `npm run lint`.
 
-## 2. Backend + Neon PostgreSQL
-
-Set `DATABASE_URL` in `backend/.env` to your Neon PostgreSQL connection string (or keep `sqlite:///./trezora.db` for local demo):
+## 2. Production Build & Start
 
 ```bash
-cd backend
-source .venv/bin/activate
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+npm install
+npm run build
+NODE_ENV=production npm start
 ```
 
-## 3. Cloudflare Quick Tunnel (Backend HTTPS Only)
+- `npm run build` compiles the React/Vite app to `dist/`.
+- `npm start` runs `node server.ts`, serving `dist/` alongside `/api/*` on `PORT` (default `3000`).
+
+> **Note:** `node server.ts` relies on native TypeScript execution (Node 22.6+ / Node 24). If deploying on an older Node runtime, run with `npx tsx server.ts`.
+
+## 3. Environment Variables
+
+All environment variables are optional. Copy `.env.example` to `.env` if you want to customize them:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port for Express |
+| `NODE_ENV` | `development` | Set to `production` to serve built `dist/` assets |
+| `GEMINI_API_KEY` | *(unset)* | Optional server-side Gemini API key (`GOOGLE_API_KEY` is also accepted) |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | Gemini model used only for narrative polishing |
+| `LLM_TIMEOUT_SECONDS` | `6` | Hard timeout before automatic `deterministic_fallback` |
+| `SECRET_KEY` | *(ephemeral)* | JWT signing secret (set a stable value in hosted deployments) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `720` | Demo JWT lifetime in minutes |
+| `DEMO_BASE_DATE` | `2026-04-01` | Deterministic base date for seeded cash flows |
+| `DEMO_SEED` | `20260401` | Seed for synthetic treasury data |
+
+## 4. Quick Live Demo Sharing (Cloudflare Tunnel)
+
+To share a locally running instance over HTTPS for a demo:
 
 ```bash
-brew install cloudflared
-cloudflared tunnel --url http://127.0.0.1:8000
+# Terminal 1
+npm run build
+NODE_ENV=production npm start
+
+# Terminal 2
+cloudflared tunnel --url http://127.0.0.1:3000
 ```
 
-**Security check:** Never expose port `11434` (Ollama). Update `CORS_ORIGINS` in `backend/.env` to include your Vercel frontend URL.
-
-## 4. Keep Mac Awake During Live Demo
-
-```bash
-caffeinate -dimsu
-```
-
-## 5. Frontend on Vercel
-
-Deploy `frontend/` on Vercel with environment variable:
-- `VITE_API_BASE_URL=https://<your-cloudflared-url>.trycloudflare.com`
+On macOS, run `caffeinate -dimsu` in another terminal to prevent sleep during a presentation.
